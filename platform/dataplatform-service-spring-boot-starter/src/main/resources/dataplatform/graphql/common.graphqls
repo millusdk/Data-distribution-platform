@@ -14,3 +14,101 @@ type PageInfo {
     "Whether a next page exists."
     hasNext: Boolean!
 }
+
+# --- Search filters ---------------------------------------------------------------------
+# Each entity type has its own filter input (e.g. ProductFilter) with one field per
+# filterable field, typed with the inputs below, plus `and`, `or` and `not` to combine
+# filters. All conditions in one filter object must match (AND).
+
+"Conditions on an id."
+input IdFilter {
+    "Equal to."
+    eq: ID
+    "Equal to one of the values."
+    in: [ID!]
+    "Starts with."
+    prefix: String
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+"Conditions on a string."
+input StringFilter {
+    "Exactly equal to (case-sensitive)."
+    eq: String
+    "Exactly equal to one of the values."
+    in: [String!]
+    "Starts with (case-sensitive)."
+    prefix: String
+    "Contains any of the words (full-text, case-insensitive). Only on fields that support full-text search."
+    match: String
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+"Conditions on a text that only supports full-text search."
+input TextFilter {
+    "Contains any of the words (full-text, case-insensitive)."
+    match: String
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+"Conditions on a decimal number."
+input FloatFilter {
+    eq: Float
+    in: [Float!]
+    "Greater than."
+    gt: Float
+    "Greater than or equal to."
+    gte: Float
+    "Less than."
+    lt: Float
+    "Less than or equal to."
+    lte: Float
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+"Conditions on a whole number."
+input IntFilter {
+    eq: Int
+    in: [Int!]
+    "Greater than."
+    gt: Int
+    "Greater than or equal to."
+    gte: Int
+    "Less than."
+    lt: Int
+    "Less than or equal to."
+    lte: Int
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+"Conditions on a date-time. Values are ISO-8601 dates (2026-12-16) or date-times with an offset (2026-12-16T10:15:30Z)."
+input DateTimeFilter {
+    eq: String
+    "After."
+    gt: String
+    "At or after."
+    gte: String
+    "Before."
+    lt: String
+    "At or before."
+    lte: String
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+"Conditions on a boolean."
+input BooleanFilter {
+    eq: Boolean
+    "Has a value (true) or has none (false)."
+    exists: Boolean
+}
+
+enum SortDirection {
+    ASC
+    DESC
+}

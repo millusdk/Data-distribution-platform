@@ -16,6 +16,8 @@ import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.core.MgetResponse;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
+import com.example.dataplatform.service.query.ElasticsearchFilters;
+import com.example.dataplatform.service.query.Sort;
 
 /**
  * Read-only access to the documents of one index (alias) in the storage layer.
@@ -111,9 +113,9 @@ public class DocumentRepository<T> {
                         .size(size)
                         .trackTotalHits(t -> t.enabled(true))
                         .query(q -> q.bool(b -> buildQuery(b, query)));
-                if (query.sortField() != null && !query.sortField().isBlank()) {
-                    s.sort(o -> o.field(f -> f.field(query.sortField())
-                            .order(query.ascending() ? SortOrder.Asc : SortOrder.Desc)));
+                for (Sort sort : query.sort()) {
+                    s.sort(o -> o.field(f -> f.field(sort.field())
+                            .order(sort.ascending() ? SortOrder.Asc : SortOrder.Desc)));
                 }
                 return s;
             }, documentType);
@@ -141,7 +143,9 @@ public class DocumentRepository<T> {
                 bool.must(m -> m.multiMatch(mm -> mm.query(query.text()).fields(searchFields)));
             }
         }
-        query.filters().forEach((field, value) -> bool.filter(f -> f.term(t -> t.field(field).value(value))));
+        if (query.filter() != null) {
+            bool.filter(ElasticsearchFilters.toQuery(query.filter()));
+        }
         return bool;
     }
 

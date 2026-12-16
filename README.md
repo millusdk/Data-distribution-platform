@@ -62,6 +62,18 @@ docker compose up -d
    curl.exe -s http://localhost:8080/graphql -H "Content-Type: application/json" -d '{\"query\":\"{ products(search: \\\"lamp\\\") { items { id name price } pageInfo { totalElements } } }\"}'
    ```
 
+   Filters can be combined with `and`, `or` and `not`, and results sorted on several fields
+   (see [Searching](#searching)):
+
+   ```graphql
+   {
+     products(
+       filter: { price: { gt: 15 }, or: [{ name: { prefix: "Note" } }, { description: { match: "lamp" } }] }
+       sort: [{ field: PRICE, direction: DESC }]
+     ) { items { id name price } }
+   }
+   ```
+
 3. Change a product in the internal system and watch it propagate.
 
    ```powershell
@@ -111,7 +123,59 @@ http://localhost:9200 (try `/dp-example-product/_search`).
      and register it under `dataplatform.service.indexes`. The service creates the index on startup.
    - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`.
    - Add a schema under `src/main/resources/graphql/` plus `@QueryMapping` controllers. You can use
-     the shared `PageInfo` type in your schema.
+     the shared types in your schema: `PageInfo`, the filter inputs and `SortDirection`.
+   - For filtering and sorting, see [Searching](#searching).
+
+## Searching
+
+Clients search with a filter language defined in the GraphQL schema. They never see
+Elasticsearch's query language, so they don't depend on the Elasticsearch version. The service
+starter translates filters to Elasticsearch queries in one place (`ElasticsearchFilters`).
+
+- **Combining:** all conditions in one filter object must match. `and: [...]`, `or: [...]` and
+  `not: {...}` nest further filter objects.
+- **Operators** depend on the field type. The shared input types are in the starter's
+  `common.graphqls`:
+
+  | Input type | Operators |
+  |---|---|
+  | `IdFilter` | `eq`, `in`, `prefix`, `exists` |
+  | `StringFilter` | `eq`, `in`, `prefix` (exact, case-sensitive); `match` (full-text, if the field has a text representation); `exists` |
+  | `TextFilter` | `match`, `exists` |
+  | `FloatFilter`, `IntFilter` | `eq`, `in`, `gt`, `gte`, `lt`, `lte`, `exists` |
+  | `DateTimeFilter` | `eq`, `gt`, `gte`, `lt`, `lte`, `exists` (ISO-8601 dates or date-times with an offset) |
+  | `BooleanFilter` | `eq`, `exists` |
+- **Sorting:** pass a list of `{ field: <ENUM>, direction: ASC|DESC }`, with up to 5 criteria.
+- **Limits:** filters can nest at most `max-filter-depth` levels and have at most
+  `max-filter-conditions` conditions. An `in` list takes at most 1000 values. Invalid filters are
+  rejected as bad requests with a readable message.
+
+Each entity type exposes only the fields it chooses. To add filtering to a service:
+
+1. In the schema, define a `<Entity>Filter` input with `and`, `or`, `not` and one field per
+   filterable field, typed with the shared inputs. Also define a `<Entity>Sort` input and a
+   `<Entity>SortField` enum. See `examples/example-service/src/main/resources/graphql/product.graphqls`.
+2. In the controller, declare the same fields with `QueryFields`, mapped to their storage paths.
+   Then pass the raw `filter` and `sort` arguments through `SearchArgumentParser`:
+
+   ```java
+   static final QueryFields FIELDS = QueryFields.builder()
+           .id("id", "id")
+           .string("name", "name.keyword", "name")   // exact path, full-text path
+           .text("description", "description")
+           .number("price", "price")
+           .dateTime("updatedAt", "updatedAt")
+           .build();
+
+   @QueryMapping
+   DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
+           @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size) {
+       return products.search(new DocumentQuery(search, arguments.filter(FIELDS, filter),
+               arguments.sort(FIELDS, sort), page, size));
+   }
+   ```
+
+   Sort enum values are the field names in upper snake case (`updatedAt` → `UPDATED_AT`).
 
 ## Configuration reference
 
@@ -126,6 +190,8 @@ http://localhost:9200 (try `/dp-example-product/_search`).
 | `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
 | `dataplatform.service.default-page-size` | `20` | Default page size |
 | `dataplatform.service.max-page-size` | `100` | Largest page size a client may request |
+| `dataplatform.service.max-filter-depth` | `5` | Maximum nesting of `and`, `or` and `not` in a search filter (the top level counts as 1) |
+| `dataplatform.service.max-filter-conditions` | `50` | Maximum number of conditions in a search filter |
 | `dataplatform.service.max-query-depth` | `10` | Maximum GraphQL query depth (schema introspection is exempt; turn it off with `spring.graphql.schema.introspection.enabled=false`) |
 
 Listener concurrency, prefetch and retry use the standard `spring.rabbitmq.listener.simple.*`

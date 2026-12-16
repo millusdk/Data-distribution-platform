@@ -6,6 +6,7 @@ import com.example.dataplatform.service.DocumentRepositoryFactory;
 import com.example.dataplatform.service.IndexInitializer;
 import com.example.dataplatform.service.QueryDepthInstrumentation;
 import com.example.dataplatform.service.ServiceProperties;
+import com.example.dataplatform.service.query.SearchArgumentParser;
 import graphql.analysis.MaxQueryDepthInstrumentation;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -34,6 +35,12 @@ public class DataPlatformServiceAutoConfiguration {
     @ConditionalOnMissingBean
     DocumentRepositoryFactory documentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties) {
         return new DocumentRepositoryFactory(client, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    SearchArgumentParser searchArgumentParser(ServiceProperties properties) {
+        return new SearchArgumentParser(properties.maxFilterDepth(), properties.maxFilterConditions());
     }
 
     @Bean

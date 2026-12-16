@@ -46,7 +46,7 @@ agree on it.
 |---|---|---|
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent`, `ChangeType` and `Topology` naming conventions. The contract for publishers. |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
-| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Index creation and mapping updates (`IndexInitializer`), `DocumentRepository<T>` (get, multi-get, paged search), shared GraphQL types (`PageInfo`), error mapping, query depth limit |
+| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Index creation and mapping updates (`IndexInitializer`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query depth limit |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
 | `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
 | `examples/example-service` | app | GraphQL schema and controller for products |
@@ -100,6 +100,15 @@ agree on it.
   `dataplatform.service.indexes`). On startup it creates the index, or applies additive mapping
   changes to an existing one. `dynamic: strict` makes schema drift in the source visible as
   dead-lettered messages instead of silently guessed field types.
+- **The platform has its own filter language instead of exposing Elasticsearch.** Some consumers
+  query Elasticsearch directly today, which ties them to a specific Elasticsearch version and to
+  the index layout. The GraphQL API instead offers typed filter inputs per entity type, with
+  `and`, `or` and `not` and a fixed set of operators (`eq`, `in`, ranges, `prefix`, `match`,
+  `exists`). They are parsed into a storage-independent `Filter` model, which
+  `ElasticsearchFilters` translates. That class is the only one that changes when Elasticsearch
+  is upgraded or replaced. The schema lists exactly which fields can be filtered and sorted.
+  Nesting depth, number of conditions, `in` list size and sort criteria are limited to protect
+  the cluster from expensive queries.
 - **The source endpoint is the distribution contract.** The loader can't filter or reshape the
   data, so the internal system's endpoint must return only what may leave the system. GraphQL
   only exposes the fields declared in the schema. Even so, anything returned is stored in the

@@ -72,12 +72,21 @@ agree on it.
   definition, then replay them.
 - **Missing index.** Writes require the index alias to exist, so a loader that runs before its
   service never creates an index with a guessed mapping. The write fails and is retried.
-- **Failures.** Transient errors (source or Elasticsearch down) are retried with exponential
-  backoff (`spring.rabbitmq.listener.simple.retry.*`). After the retries, the message goes to the
-  DLQ. Malformed events and unknown entity types go to the DLQ immediately. Each dead-lettered
-  message is logged as one WARN line, and the reason is stored in its `x-dp-error`,
-  `x-dp-original-queue` and `x-dp-failed-at` headers. The quorum queue
-  `x-delivery-limit` is a broker-side safety net against endless redelivery.
+- **Failures.** Transient errors (source or Elasticsearch down, index missing) are retried by
+  the broker, with the delayed retry of RabbitMQ 4.3 quorum queues. The loader rejects the
+  message (`basic.reject` with requeue), and the queue holds it for `n × base-delay` (capped at
+  `max-delay`) before it delivers it again, where *n* is the number of failed attempts. With the
+  defaults (`dataplatform.loader.retry.*`) the retries come after 1, 2, 3, 4 and 5 minutes, so an
+  outage of up to about 15 minutes is bridged. The consumer isn't blocked while a message waits,
+  and each failed attempt is logged as one WARN line. When the last retry fails, the loader
+  moves the message to the DLQ. Malformed events, unknown entity types and documents that
+  Elasticsearch rejects go to the DLQ immediately. Each dead-lettered message is logged as one
+  WARN line, and the reason is stored in its `x-dp-error`, `x-dp-attempts`,
+  `x-dp-original-queue` and `x-dp-failed-at` headers. The queue's `x-delivery-limit` (equal to
+  `max-retries`) dead-letters a message as well if the loader stops without answering, for
+  example when it crashes; such messages have no `x-dp-*` headers.
+- **Longer outages.** An outage that lasts longer than all retries together still moves the
+  events of that period to the DLQ, which then need to be replayed (see the roadmap).
 - **Initial load and resync.** These replay `UPSERT` events for all ids. The example system has
   `POST /admin/products/republish`.
 
@@ -117,8 +126,13 @@ agree on it.
   written in any language.
 - **The RabbitMQ starter is `spring-boot-starter-rabbitmq`** (`spring-rabbit`, AMQP 0.9.1). Since
   Spring Boot 4.2, `spring-boot-starter-amqp` is the generic AMQP 1.0 client, so don't use it here.
-  Listener retry is configured with `spring.rabbitmq.listener.simple.retry.max-retries` (Boot 4.2
-  renamed it from `max-attempts`). The loader starter keeps rejections out of the retry loop.
+- **Retries are broker-side, not in the listener.** Spring's in-process listener retry blocks the
+  consumer thread for the whole backoff, and only fits short delays. The loader instead
+  acknowledges messages itself (manual acknowledgement) and uses the quorum queue's delayed retry
+  (RabbitMQ 4.3), whose delay grows linearly. It must reject with `basic.reject`: since 4.3,
+  `basic.nack` with requeue does not count as a failed delivery, so it would neither delay the
+  message nor reach the delivery limit. The former `rabbitmq-delayed-message-exchange` plugin is
+  deprecated and archived, so it is not an option.
 - **One combined module per starter** (autoconfigure and starter in one), which fits a
   single-organization platform.
 
@@ -133,8 +147,7 @@ agree on it.
    id or a full entity type, and alias switching for mapping changes.
 4. **DLQ handling.** Add alerts on DLQ depth and a shovel or endpoint to replay dead letters.
 5. **Observability.** Add Micrometer counters (processed, removed, failed) and timers per
-   entity type, plus tracing from event to index. Log listener retries, which are currently
-   silent until a message is dead-lettered.
+   entity type (retries included), plus tracing from event to index.
 6. **Cursor pagination.** Use `search_after` for deep paging past Elasticsearch's 10,000-result
    window.
 7. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.

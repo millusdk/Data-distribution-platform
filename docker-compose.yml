@@ -7,7 +7,8 @@ name: data-distribution-platform
 
 services:
   rabbitmq:
-    image: rabbitmq:4.2-management
+    # 4.3 or newer: loaders rely on quorum queue delayed retry
+    image: rabbitmq:4.3-management
     ports:
       - "5672:5672"     # AMQP
       - "15672:15672"   # Management UI (guest/guest)

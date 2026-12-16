@@ -17,7 +17,7 @@ class LoaderResolutionTest {
     private final EntityLoader<?> customLoader = id -> Optional.empty();
 
     private static LoaderProperties properties(String sourceUrl) {
-        return new LoaderProperties("crm", "customer", sourceUrl, null, true, 5);
+        return new LoaderProperties("crm", "customer", sourceUrl, null, true, null);
     }
 
     @Test

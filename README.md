@@ -186,7 +186,9 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.loader.source-url` | (required unless an `EntityLoader` bean is provided) | URL the entity is fetched from, with `{id}` as placeholder |
 | `dataplatform.loader.index` | `dp-<system>-<type>` | Index alias to write to |
 | `dataplatform.loader.declare-topology` | `true` | Declare the exchanges, the queue and its DLQ on startup |
-| `dataplatform.loader.delivery-limit` | `5` | Quorum queue redelivery limit before a message is dead-lettered |
+| `dataplatform.loader.retry.max-retries` | `5` | Retries of a failed event after the first attempt; after that it is dead-lettered |
+| `dataplatform.loader.retry.base-delay` | `1m` | Delay before the first retry; retry *n* waits *n* × this delay (broker-side, RabbitMQ 4.3 delayed retry) |
+| `dataplatform.loader.retry.max-delay` | `max-retries` × `base-delay` | Longest delay before a retry |
 | `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
 | `dataplatform.service.default-page-size` | `20` | Default page size |
 | `dataplatform.service.max-page-size` | `100` | Largest page size a client may request |
@@ -194,5 +196,12 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.service.max-filter-conditions` | `50` | Maximum number of conditions in a search filter |
 | `dataplatform.service.max-query-depth` | `10` | Maximum GraphQL query depth (schema introspection is exempt; turn it off with `spring.graphql.schema.introspection.enabled=false`) |
 
-Listener concurrency, prefetch and retry use the standard `spring.rabbitmq.listener.simple.*`
-properties. See `examples/example-loader/src/main/resources/application.yml`.
+Listener concurrency and prefetch use the standard `spring.rabbitmq.listener.simple.*`
+properties. See `examples/example-loader/src/main/resources/application.yml`. Don't enable
+`spring.rabbitmq.listener.simple.retry.*`: loaders retry through the broker, and refuse to start
+when Spring's in-process retry is enabled as well.
+
+The retry settings become arguments of the loader's queue, which RabbitMQ applies only when it
+creates the queue. Loaders need RabbitMQ 4.3 or newer. If your local RabbitMQ volume has queues
+from an older version of the loader, remove them (or run `docker compose down -v`) before you
+start the loader.

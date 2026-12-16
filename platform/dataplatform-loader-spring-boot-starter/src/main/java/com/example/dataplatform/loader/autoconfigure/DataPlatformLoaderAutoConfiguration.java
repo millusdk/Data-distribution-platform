@@ -1,43 +1,40 @@
 package com.example.dataplatform.loader.autoconfigure;
 
 import java.util.List;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.events.Topology;
 import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.ChangeEventProcessor;
-import com.example.dataplatform.loader.DeadLetterRecoverer;
+import com.example.dataplatform.loader.DeadLetterPublisher;
 import com.example.dataplatform.loader.DocumentStore;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.LoaderProperties;
-import com.example.dataplatform.loader.UnprocessableEventException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
-import org.springframework.amqp.AmqpRejectAndDontRequeueException;
+import org.springframework.amqp.core.AcknowledgeMode;
+import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Exchange;
 import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
-import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.rabbit.annotation.RabbitListenerConfigurer;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.rabbit.retry.MessageRecoverer;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerEndpoint;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.rabbitmq.autoconfigure.RabbitListenerRetrySettingsCustomizer;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -49,6 +46,9 @@ import org.springframework.web.client.RestClient;
 @ConditionalOnClass({ RabbitTemplate.class, ElasticsearchClient.class })
 @EnableConfigurationProperties(LoaderProperties.class)
 public class DataPlatformLoaderAutoConfiguration {
+
+    /** Spring's in-process listener retry, which loaders don't use (see {@link LoaderProperties.Retry}). */
+    static final String LISTENER_RETRY_PROPERTY = "spring.rabbitmq.listener.simple.retry.enabled";
 
     private static final Logger log = LoggerFactory.getLogger(DataPlatformLoaderAutoConfiguration.class);
 
@@ -69,8 +69,10 @@ public class DataPlatformLoaderAutoConfiguration {
         EntityLoader<?> loader = resolveLoader(properties, loaderBeans.orderedStream().toList(),
                 () -> new HttpJsonEntityLoader(restClientBuilder.getIfAvailable(RestClient::builder).build(),
                         properties.sourceUrl(), jsonMapper));
-        log.info("Loading {} of system '{}' from queue {} into index {}", properties.entityType(),
-                properties.system(), properties.queueName(), properties.indexName());
+        LoaderProperties.Retry retry = properties.retry();
+        log.info("Loading {} of system '{}' from queue {} into index {} ({} retries, {} to {} apart)",
+                properties.entityType(), properties.system(), properties.queueName(), properties.indexName(),
+                retry.maxRetries(), retry.baseDelay(), retry.maxDelay());
         return new ChangeEventProcessor(properties, loader, store);
     }
 
@@ -94,70 +96,59 @@ public class DataPlatformLoaderAutoConfiguration {
         return httpLoader.get();
     }
 
+    /**
+     * Moves events that failed for good to their dead-letter queue, with the reason in
+     * headers, and logs a single line.
+     */
     @Bean
     @ConditionalOnMissingBean
-    ChangeEventMessageListener changeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor) {
-        return new ChangeEventMessageListener(jsonMapper, processor);
+    DeadLetterPublisher dataPlatformDeadLetterPublisher(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
+        return new DeadLetterPublisher(rabbitTemplate, properties.system());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    ChangeEventMessageListener changeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
+            LoaderProperties properties, DeadLetterPublisher deadLetters) {
+        return new ChangeEventMessageListener(jsonMapper, processor, properties.retry(), deadLetters);
     }
 
     /**
-     * Registers the listener container consuming the loader's queue. Container settings
-     * (concurrency, prefetch, retry) come from Spring Boot's
-     * {@code rabbitListenerContainerFactory}.
+     * Registers the listener container consuming the loader's queue. Concurrency and prefetch
+     * come from Spring Boot's {@code rabbitListenerContainerFactory}. The listener acknowledges
+     * messages itself, so it can retry them through the broker (see
+     * {@link LoaderProperties.Retry}). Spring's in-process listener retry would retry on top of
+     * that, so it must stay disabled.
      */
     @Bean
     RabbitListenerConfigurer dataPlatformListenerConfigurer(LoaderProperties properties,
-            ChangeEventMessageListener listener) {
+            ChangeEventMessageListener listener, Environment environment) {
+        if (environment.getProperty(LISTENER_RETRY_PROPERTY, Boolean.class, false)) {
+            throw new IllegalStateException("Remove '" + LISTENER_RETRY_PROPERTY + "': loaders retry failed events "
+                    + "through the broker, configured with 'dataplatform.loader.retry.*'");
+        }
         return registrar -> {
             SimpleRabbitListenerEndpoint endpoint = new SimpleRabbitListenerEndpoint();
             endpoint.setId("dataplatform-" + properties.system() + "-" + properties.entityType());
             endpoint.setQueueNames(properties.queueName());
+            endpoint.setAckMode(AcknowledgeMode.MANUAL);
             endpoint.setMessageListener(listener);
             registrar.registerEndpoint(endpoint);
         };
     }
 
     /**
-     * Used by the listener retry once an event fails for good: moves it to its dead-letter
-     * queue with the reason in headers and logs a single line.
-     */
-    @Bean
-    @ConditionalOnMissingBean
-    MessageRecoverer dataPlatformMessageRecoverer(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
-        return new DeadLetterRecoverer(rabbitTemplate, properties.system());
-    }
-
-    /**
-     * Events that can never succeed ({@link UnprocessableEventException}, or any
-     * {@link AmqpRejectAndDontRequeueException}) skip the listener retries and go straight to
-     * the dead-letter queue. Other failures are retried as configured in
-     * {@code spring.rabbitmq.listener.simple.retry.*}.
-     */
-    @Bean
-    RabbitListenerRetrySettingsCustomizer dataPlatformRetrySettingsCustomizer() {
-        return settings -> {
-            Predicate<Throwable> existing = settings.getExceptionPredicate();
-            Predicate<Throwable> retryable = ex -> !isRejection(ex);
-            settings.setExceptionPredicate(existing != null ? existing.and(retryable) : retryable);
-        };
-    }
-
-    private static boolean isRejection(Throwable ex) {
-        for (Throwable t = ex; t != null; t = t.getCause()) {
-            if (t instanceof AmqpRejectAndDontRequeueException) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
      * Declares the loader's part of the topology described in {@link Topology}: the system's
      * exchanges (shared with the system's other loaders; declaring them again is a no-op), and
      * the entity type's queue and dead-letter queue. Queues are quorum queues (replicated and
-     * durable) and dead-letter to {@code <queue>.dlq} once retries are exhausted. The
-     * broker-side delivery limit is a safety net that stops a failing message from being
-     * redelivered forever, even when no listener retry is configured.
+     * durable).
+     * <p>
+     * The entity type's queue uses delayed retry (RabbitMQ 4.3): a message the loader rejects
+     * after its n-th failed attempt is held for {@code min(n × base-delay, max-delay)} before
+     * it is delivered again. The delivery limit dead-letters a message to {@code <queue>.dlq}
+     * once it has failed more than {@code max-retries} times. Normally the loader dead-letters
+     * the message itself on the last attempt, so it can add the reason; the limit covers a
+     * loader that stops without answering.
      */
     @Bean
     @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", matchIfMissing = true)
@@ -169,9 +160,13 @@ public class DataPlatformLoaderAutoConfiguration {
                 .durable(true).build();
 
         String dlqName = Topology.deadLetterQueue(system, entityType);
+        LoaderProperties.Retry retry = properties.retry();
         Queue queue = QueueBuilder.durable(properties.queueName())
                 .quorum()
-                .deliveryLimit(properties.deliveryLimit())
+                .deliveryLimit(retry.maxRetries())
+                .withArgument("x-delayed-retry-type", "failed")
+                .withArgument("x-delayed-retry-min", retry.baseDelay().toMillis())
+                .withArgument("x-delayed-retry-max", retry.maxDelay().toMillis())
                 .deadLetterExchange(Topology.deadLetterExchange(system))
                 .deadLetterRoutingKey(dlqName)
                 .build();

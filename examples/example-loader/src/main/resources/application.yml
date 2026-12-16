@@ -14,14 +14,7 @@ spring:
         concurrency: 1
         max-concurrency: 4
         prefetch: 10
-        # Rejected messages go to the dead-letter queue instead of being requeued
-        default-requeue-rejected: false
-        retry:
-          enabled: true
-          max-retries: 4        # 5 attempts in total
-          initial-interval: 1s
-          multiplier: 2
-          max-interval: 30s
+        # No retry settings here: failed events are retried by the broker (dataplatform.loader.retry)
   elasticsearch:
     uris: http://localhost:9200
 
@@ -34,6 +27,11 @@ dataplatform:
     # GET returns the product as JSON (stored as is); 404 means it no longer exists
     source-url: ${example.system.base-url}/api/products/{id}
     # index: dp-example-product   # the default; the index is created by example-service
+    # Failed events are retried after 1, 2, 3, 4 and 5 minutes (RabbitMQ 4.3 delayed retry),
+    # then moved to the dead-letter queue dp.example.product.dlq. These are the defaults.
+    retry:
+      max-retries: 5
+      base-delay: 1m
 
 example:
   system:

@@ -31,7 +31,7 @@ class SearchArgumentParserTest {
             .bool("active", "active")
             .build();
 
-    private final SearchArgumentParser parser = new SearchArgumentParser(3, 10);
+    private final SearchArgumentParser parser = new SearchArgumentParser(3, 10, 20, 2);
 
     @Test
     void noFilterMeansNoConditions() {
@@ -150,6 +150,32 @@ class SearchArgumentParserTest {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> parser.sort(FIELDS, List.of(Map.of("field", "DESCRIPTION"))))
                 .withMessage("Cannot sort on DESCRIPTION");
+    }
+
+    @Test
+    void textValuesHaveAMaximumLength() {
+        String tooLong = "x".repeat(21);
+
+        for (Map<String, Object> filter : List.<Map<String, Object>>of(
+                Map.of("name", Map.of("eq", tooLong)),
+                Map.of("id", Map.of("in", List.of("1", tooLong))),
+                Map.of("name", Map.of("prefix", tooLong)),
+                Map.of("description", Map.of("match", tooLong)))) {
+            assertThatIllegalArgumentException().isThrownBy(() -> parser.filter(FIELDS, filter))
+                    .withMessageContaining("at most 20 characters");
+        }
+        assertThat(parser.filter(FIELDS, Map.of("name", Map.of("eq", "x".repeat(20))))).isNotNull();
+    }
+
+    @Test
+    void prefixHasAMinimumLength() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> parser.filter(FIELDS, Map.of("name", Map.of("prefix", "N"))))
+                .withMessage("'prefix' on 'name' needs at least 2 characters");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> parser.filter(FIELDS, Map.of("id", Map.of("prefix", ""))));
+        assertThat(parser.filter(FIELDS, Map.of("name", Map.of("prefix", "No"))))
+                .isEqualTo(new Prefix("name.keyword", "No"));
     }
 
     /** A map that keeps insertion order, so the order of the combined filters is known. */

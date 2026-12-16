@@ -106,9 +106,15 @@ public class DocumentRepository<T> {
             throw new IllegalArgumentException(
                     "page is out of range: at most the first " + MAX_RESULT_WINDOW + " results can be paged");
         }
+        if (query.text() != null && query.text().length() > properties.maxInputLength()) {
+            throw new IllegalArgumentException(
+                    "search takes at most " + properties.maxInputLength() + " characters");
+        }
+        String timeout = properties.searchTimeout().toMillis() + "ms";
         try {
             SearchResponse<T> response = client.search(s -> {
                 s.index(index)
+                        .timeout(timeout)
                         .from(page * size)
                         .size(size)
                         .trackTotalHits(t -> t.enabled(true))
@@ -119,6 +125,11 @@ public class DocumentRepository<T> {
                 }
                 return s;
             }, documentType);
+            if (response.timedOut()) {
+                // Elasticsearch stopped the search and returned what it had found so far;
+                // an incomplete page would look like a complete one, so refuse it
+                throw new SearchTimeoutException(index, properties.searchTimeout());
+            }
             long total = response.hits().total() != null ? response.hits().total().value() : 0;
             List<T> items = response.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).toList();
             return new DocumentPage<>(items, PageInfo.of(page, size, total));

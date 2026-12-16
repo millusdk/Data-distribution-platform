@@ -148,8 +148,33 @@ starter translates filters to Elasticsearch queries in one place (`Elasticsearch
   | `BooleanFilter` | `eq`, `exists` |
 - **Sorting:** pass a list of `{ field: <ENUM>, direction: ASC|DESC }`, with up to 5 criteria.
 - **Limits:** filters can nest at most `max-filter-depth` levels and have at most
-  `max-filter-conditions` conditions. An `in` list takes at most 1000 values. Invalid filters are
-  rejected as bad requests with a readable message.
+  `max-filter-conditions` conditions. An `in` list takes at most 1000 values. Text values and the
+  `search` text take at most `max-input-length` characters, and a `prefix` needs at least
+  `min-prefix-length` characters. Invalid filters are rejected as bad requests with a readable
+  message. A search that runs longer than `search-timeout` is stopped and reported as an error,
+  never as an incomplete page.
+
+## Query limits
+
+Besides the depth limit, every service rejects operations that would be too expensive, before
+they run:
+
+- **Top-level fields:** at most `max-root-fields` (aliases included), so one request can't run the
+  same search hundreds of times.
+- **Estimated cost:** at most `max-query-cost`. The starter derives the cost from the service's
+  own schema, with no code per data model. A field read from the loaded document costs 1, and a
+  field that is fetched by code of its own (`@QueryMapping`, `@SchemaMapping`, `@BatchMapping`)
+  costs 10. A list multiplies the cost of what it contains by how many items it can return: its
+  `size` argument, or that of the field returning its page (`items` in `products(size: 50)`), or
+  `max-page-size` for a fetched list without one. For example,
+  `products(size: 100) { items { id name price } pageInfo { hasNext } }` costs 313, and a full
+  page of the example's products with all fields about 520.
+- **Tuning:** put `@cost(weight: n)` on a field in the schema to override its own cost, for
+  example for a field whose fetch is particularly expensive. Set
+  `logging.level.com.example.dataplatform.service.QueryCostInstrumentation=DEBUG` to log the cost
+  of each operation.
+
+Schema introspection (GraphiQL, IDEs, code generators) is exempt from the depth and cost limits.
 
 Each entity type exposes only the fields it chooses. To add filtering to a service:
 
@@ -196,6 +221,11 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.service.max-filter-depth` | `5` | Maximum nesting of `and`, `or` and `not` in a search filter (the top level counts as 1) |
 | `dataplatform.service.max-filter-conditions` | `50` | Maximum number of conditions in a search filter |
 | `dataplatform.service.max-query-depth` | `10` | Maximum GraphQL query depth (schema introspection is exempt; turn it off with `spring.graphql.schema.introspection.enabled=false`) |
+| `dataplatform.service.max-query-cost` | `5000` | Maximum estimated cost of one GraphQL operation (see [Query limits](#query-limits)) |
+| `dataplatform.service.max-root-fields` | `10` | Maximum number of top-level fields, aliases included, in one GraphQL operation |
+| `dataplatform.service.max-input-length` | `256` | Maximum length of the `search` text and of text values in filters |
+| `dataplatform.service.min-prefix-length` | `2` | Minimum length of a `prefix` filter value |
+| `dataplatform.service.search-timeout` | `5s` | How long Elasticsearch may spend on one search; keep `spring.elasticsearch.socket-timeout` a little longer |
 
 Listener concurrency and prefetch use the standard `spring.rabbitmq.listener.simple.*`
 properties. See `examples/example-loader/src/main/resources/application.yml`. Don't enable

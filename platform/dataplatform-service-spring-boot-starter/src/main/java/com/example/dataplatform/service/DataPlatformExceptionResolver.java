@@ -25,6 +25,11 @@ public class DataPlatformExceptionResolver extends DataFetcherExceptionResolverA
         if (ex instanceof IllegalArgumentException) {
             return error(env, ErrorType.BAD_REQUEST, ex.getMessage());
         }
+        if (ex instanceof SearchTimeoutException) {
+            log.warn("{} while fetching {}", ex.getMessage(), env.getExecutionStepInfo().getPath());
+            return error(env, ErrorType.INTERNAL_ERROR, "The search took too long. Narrow it down with a filter "
+                    + "or a more specific search text, or try again later.");
+        }
         if (ex instanceof ElasticsearchException || ex instanceof UncheckedIOException) {
             log.error("Storage layer failure while fetching {}", env.getExecutionStepInfo().getPath(), ex);
             return error(env, ErrorType.INTERNAL_ERROR, "Data is temporarily unavailable");

@@ -46,7 +46,7 @@ agree on it.
 |---|---|---|
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent`, `ChangeType` and `Topology` naming conventions. The contract for publishers. |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
-| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Index creation and mapping updates (`IndexInitializer`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query depth limit |
+| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Index creation and mapping updates (`IndexInitializer`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
 | `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
 | `examples/example-service` | app | GraphQL schema and controller for products |
@@ -127,6 +127,15 @@ agree on it.
   is upgraded or replaced. The schema lists exactly which fields can be filtered and sorted.
   Nesting depth, number of conditions, `in` list size and sort criteria are limited to protect
   the cluster from expensive queries.
+- **Query cost is derived from each service's schema.** Depth alone doesn't bound a query's
+  cost: aliases repeat a search within one request, and nested lists multiply. The service
+  starter limits the number of top-level fields and an estimated cost per operation. The cost
+  comes from the schema's shape and the `size` arguments, and fields with a data fetcher of their
+  own (controller mappings) count as fetches. graphql-java's default property fetcher is a
+  trivial data fetcher, which Spring doesn't wrap, so the starter can tell the two kinds of
+  fields apart with no code per data model. Services only tune the limit, and optionally weights
+  with `@cost`. Batched fetches (`@BatchMapping`) are counted per item, which overestimates them:
+  the limit errs on the side of refusing.
 - **The source endpoint is the distribution contract.** The loader can't filter or reshape the
   data, so the internal system's endpoint must return only what may leave the system. GraphQL
   only exposes the fields declared in the schema. Even so, anything returned is stored in the

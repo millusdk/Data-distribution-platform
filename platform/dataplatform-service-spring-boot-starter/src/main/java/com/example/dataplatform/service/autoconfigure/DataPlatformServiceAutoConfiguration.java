@@ -4,6 +4,7 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.service.DataPlatformExceptionResolver;
 import com.example.dataplatform.service.DocumentRepositoryFactory;
 import com.example.dataplatform.service.IndexInitializer;
+import com.example.dataplatform.service.QueryCostInstrumentation;
 import com.example.dataplatform.service.QueryDepthInstrumentation;
 import com.example.dataplatform.service.ServiceProperties;
 import com.example.dataplatform.service.query.SearchArgumentParser;
@@ -40,7 +41,8 @@ public class DataPlatformServiceAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     SearchArgumentParser searchArgumentParser(ServiceProperties properties) {
-        return new SearchArgumentParser(properties.maxFilterDepth(), properties.maxFilterConditions());
+        return new SearchArgumentParser(properties.maxFilterDepth(), properties.maxFilterConditions(),
+                properties.maxInputLength(), properties.minPrefixLength());
     }
 
     @Bean
@@ -65,5 +67,12 @@ public class DataPlatformServiceAutoConfiguration {
     @ConditionalOnMissingBean(MaxQueryDepthInstrumentation.class)
     QueryDepthInstrumentation queryDepthInstrumentation(ServiceProperties properties) {
         return new QueryDepthInstrumentation(properties.maxQueryDepth());
+    }
+
+    /** Rejects operations with too many top-level fields or a too high estimated cost. */
+    @Bean
+    @ConditionalOnMissingBean
+    QueryCostInstrumentation queryCostInstrumentation(ServiceProperties properties) {
+        return new QueryCostInstrumentation(properties);
     }
 }

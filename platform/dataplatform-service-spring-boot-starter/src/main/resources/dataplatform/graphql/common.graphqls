@@ -1,6 +1,13 @@
 # Types shared by all data platform GraphQL services.
 # Added to every service's schema by the dataplatform-service starter.
 
+"""
+Overrides the estimated cost of resolving this field once, used to limit expensive queries.
+Without it, a field costs 1 when it is read from the loaded document, and 10 when it is fetched
+by code of its own (a @SchemaMapping or @BatchMapping, such as a related entity).
+"""
+directive @cost(weight: Int!) on FIELD_DEFINITION
+
 "Paging information for a page of results."
 type PageInfo {
     "Zero-based page number."

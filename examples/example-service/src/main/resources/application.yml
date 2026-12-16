@@ -6,6 +6,8 @@ spring:
     name: example-service
   elasticsearch:
     uris: http://localhost:9200
+    # A little longer than dataplatform.service.search-timeout, which stops slow searches
+    socket-timeout: 10s
   graphql:
     graphiql:
       enabled: true   # browser IDE at /graphiql; disable for production

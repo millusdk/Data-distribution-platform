@@ -40,15 +40,22 @@ public class SearchArgumentParser {
 
     private final int maxDepth;
     private final int maxConditions;
+    private final int maxInputLength;
+    private final int minPrefixLength;
 
     /**
-     * @param maxDepth      most levels of nesting ({@code and}, {@code or}, {@code not}); the
-     *                      top-level filter is level 1
-     * @param maxConditions most conditions (field operators) in one filter
+     * @param maxDepth        most levels of nesting ({@code and}, {@code or}, {@code not}); the
+     *                        top-level filter is level 1
+     * @param maxConditions   most conditions (field operators) in one filter
+     * @param maxInputLength  longest text value a condition may have
+     * @param minPrefixLength shortest value of a {@code prefix} condition (short prefixes match
+     *                        many terms, which is expensive)
      */
-    public SearchArgumentParser(int maxDepth, int maxConditions) {
+    public SearchArgumentParser(int maxDepth, int maxConditions, int maxInputLength, int minPrefixLength) {
         this.maxDepth = maxDepth;
         this.maxConditions = maxConditions;
+        this.maxInputLength = maxInputLength;
+        this.minPrefixLength = minPrefixLength;
     }
 
     /**
@@ -159,13 +166,18 @@ public class SearchArgumentParser {
                     if (field.type() != Type.ID && field.type() != Type.STRING) {
                         throw unsupported(field, op);
                     }
-                    filters.add(new Filter.Prefix(field.path(), String.valueOf(value)));
+                    String prefix = text(field, value);
+                    if (prefix.length() < minPrefixLength) {
+                        throw new IllegalArgumentException("'prefix' on '" + field.name() + "' needs at least "
+                                + minPrefixLength + " characters");
+                    }
+                    filters.add(new Filter.Prefix(field.path(), prefix));
                 }
                 case "match" -> {
                     if (field.textPath() == null) {
                         throw unsupported(field, op);
                     }
-                    filters.add(new Filter.Match(field.textPath(), String.valueOf(value)));
+                    filters.add(new Filter.Match(field.textPath(), text(field, value)));
                 }
                 case "exists" -> {
                     Filter exists = new Filter.Exists(field.path() != null ? field.path() : field.textPath());
@@ -197,7 +209,7 @@ public class SearchArgumentParser {
         };
     }
 
-    private static List<Object> values(Field field, Object value) {
+    private List<Object> values(Field field, Object value) {
         if (!(value instanceof List<?> list)) {
             throw new IllegalArgumentException("'in' on '" + field.name() + "' must be a list");
         }
@@ -208,7 +220,7 @@ public class SearchArgumentParser {
         return list.stream().map(v -> value(field, v)).toList();
     }
 
-    private static Object value(Field field, Object value) {
+    private Object value(Field field, Object value) {
         return switch (field.type()) {
             case NUMBER -> number(field, value);
             case DATE_TIME -> dateTime(field, value);
@@ -218,8 +230,18 @@ public class SearchArgumentParser {
                 }
                 yield value;
             }
-            default -> String.valueOf(value);
+            default -> text(field, value);
         };
+    }
+
+    /** A text value, at most {@code maxInputLength} characters long. */
+    private String text(Field field, Object value) {
+        String text = String.valueOf(value);
+        if (text.length() > maxInputLength) {
+            throw new IllegalArgumentException("Values for '" + field.name() + "' may have at most "
+                    + maxInputLength + " characters");
+        }
+        return text;
     }
 
     private static Double number(Field field, Object value) {

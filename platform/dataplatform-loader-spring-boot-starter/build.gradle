@@ -11,5 +11,7 @@ dependencies {
     api libs.spring.boot.starter.jackson
     // Fetches entities from the internal systems (HttpJsonEntityLoader)
     api libs.spring.boot.starter.restclient
+    // Basic auth and OAuth2 client credentials towards the source systems
+    implementation libs.spring.security.oauth2.client
     api libs.spring.boot.starter.actuator
 }

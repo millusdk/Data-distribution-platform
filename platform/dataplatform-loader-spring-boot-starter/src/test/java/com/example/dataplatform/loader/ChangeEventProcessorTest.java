@@ -22,7 +22,7 @@ class ChangeEventProcessorTest {
 
     private final DocumentStore store = mock(DocumentStore.class);
     private final ChangeEventProcessor processor = new ChangeEventProcessor(
-            new LoaderProperties("demo", "item", null, null, true, null), itemLoader, store);
+            new LoaderProperties("demo", "item", null, null, true, null, null, null), itemLoader, store);
 
     @Test
     void upsertStoresWhatTheSourceReturns() {
@@ -82,7 +82,7 @@ class ChangeEventProcessorTest {
     @Test
     void writesToConfiguredIndex() {
         ChangeEventProcessor custom = new ChangeEventProcessor(
-                new LoaderProperties("demo", "item", null, "items-v2", true, null), itemLoader, store);
+                new LoaderProperties("demo", "item", null, "items-v2", true, null, null, null), itemLoader, store);
         source.put("5", RawJson.of("{}"));
 
         custom.process(ChangeEvent.upsert("demo", "item", "5"));

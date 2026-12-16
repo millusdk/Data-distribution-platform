@@ -18,4 +18,6 @@ spring-boot-starter-restclient = { module = "org.springframework.boot:spring-boo
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 spring-boot-starter-graphql-test = { module = "org.springframework.boot:spring-boot-starter-graphql-test" }
+# OAuth2 token handling for the loader (core library only: no web security, no auto-configuration)
+spring-security-oauth2-client = { module = "org.springframework.security:spring-security-oauth2-client" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }

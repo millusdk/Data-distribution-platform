@@ -4,6 +4,8 @@ import java.time.Duration;
 
 import com.example.dataplatform.events.Topology;
 
+import org.springframework.util.unit.DataSize;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -21,6 +23,16 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     retry:
  *       max-retries: 5                                      # optional, these are the defaults
  *       base-delay: 1m
+ *     http:
+ *       connect-timeout: 5s                                 # optional, these are the defaults
+ *       read-timeout: 30s
+ *       max-response-size: 10MB
+ *     auth:                                                 # optional, see {@link Auth}
+ *       type: oauth2
+ *       oauth2:
+ *         token-uri: https://keycloak/realms/internal/protocol/openid-connect/token
+ *         client-id: dp-loader-product
+ *         ssl-bundle: loader-client                         # spring.ssl.bundle.* with the client certificate
  * </pre>
  *
  * Consumer concurrency and prefetch are configured with the standard
@@ -37,6 +49,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                        {@code dp-<system>-<entityType>}
  * @param declareTopology whether to declare the RabbitMQ exchanges and queues on startup
  * @param retry           how failed events are retried before they are dead-lettered
+ * @param http            how {@link HttpJsonEntityLoader} calls the source system
+ * @param auth            how {@link HttpJsonEntityLoader} authenticates to the source system
  */
 @ConfigurationProperties("dataplatform.loader")
 public record LoaderProperties(
@@ -45,7 +59,9 @@ public record LoaderProperties(
         String sourceUrl,
         String index,
         @DefaultValue("true") boolean declareTopology,
-        @DefaultValue Retry retry) {
+        @DefaultValue Retry retry,
+        @DefaultValue Http http,
+        @DefaultValue Auth auth) {
 
     public LoaderProperties {
         if (system == null || system.isBlank()) {
@@ -59,6 +75,8 @@ public record LoaderProperties(
         sourceUrl = blankToNull(sourceUrl);
         index = blankToNull(index);
         retry = retry != null ? retry : Retry.defaults();
+        http = http != null ? http : Http.defaults();
+        auth = auth != null ? auth : Auth.none();
     }
 
     /** The queue this loader consumes: {@code dp.<system>.<entityType>}. */
@@ -123,6 +141,130 @@ public record LoaderProperties(
         public Duration delayBefore(long retry) {
             Duration delay = baseDelay.multipliedBy(Math.max(retry, 1));
             return delay.compareTo(maxDelay) > 0 ? maxDelay : delay;
+        }
+    }
+
+    /**
+     * How {@link HttpJsonEntityLoader} calls the source system. A source that doesn't answer in
+     * time fails the attempt, which is then retried like any other transient error, so a
+     * hanging source can't block a consumer thread for long. Other HTTP client settings, such as
+     * an SSL bundle for mutual TLS, come from the standard {@code spring.http.clients.*}
+     * properties.
+     *
+     * @param connectTimeout  longest wait for a connection to the source
+     * @param readTimeout     longest wait for data from the source once connected
+     * @param maxResponseSize largest response body accepted; a larger one can't be stored and
+     *                        the event is dead-lettered at once
+     */
+    public record Http(
+            @DefaultValue("5s") Duration connectTimeout,
+            @DefaultValue("30s") Duration readTimeout,
+            @DefaultValue("10MB") DataSize maxResponseSize) {
+
+        public Http {
+            requirePositive("connect-timeout", connectTimeout);
+            requirePositive("read-timeout", readTimeout);
+            if (maxResponseSize == null || maxResponseSize.toBytes() < 1
+                    || maxResponseSize.toBytes() >= Integer.MAX_VALUE) {
+                throw new IllegalStateException("Property 'dataplatform.loader.http.max-response-size' must be "
+                        + "between 1B and 2GB, but is " + maxResponseSize);
+            }
+        }
+
+        public static Http defaults() {
+            return new Http(Duration.ofSeconds(5), Duration.ofSeconds(30), DataSize.ofMegabytes(10));
+        }
+
+        private static void requirePositive(String name, Duration value) {
+            if (value == null || value.toMillis() < 1) {
+                throw new IllegalStateException(
+                        "Property 'dataplatform.loader.http." + name + "' must be positive, but is " + value);
+            }
+        }
+    }
+
+    /**
+     * How {@link HttpJsonEntityLoader} authenticates to the source system.
+     * <ul>
+     * <li>{@code none}: no credentials (the default).</li>
+     * <li>{@code basic}: HTTP basic authentication with {@code basic.username} and
+     * {@code basic.password}.</li>
+     * <li>{@code oauth2}: an access token from the OAuth2 client credentials grant, sent as a
+     * bearer token. The loader authenticates to the token endpoint with a client certificate
+     * (mutual TLS, {@code tls_client_auth}, Keycloak's "X509 certificate" client authenticator),
+     * taken from the SSL bundle {@code oauth2.ssl-bundle}. Tokens are reused until shortly
+     * before they expire.</li>
+     * </ul>
+     */
+    public record Auth(@DefaultValue("none") Type type, Basic basic, OAuth2 oauth2) {
+
+        public enum Type {
+            NONE, BASIC, OAUTH2
+        }
+
+        public Auth {
+            type = type != null ? type : Type.NONE;
+            if (type == Type.BASIC && basic == null) {
+                throw new IllegalStateException("Property 'dataplatform.loader.auth.basic.username' and "
+                        + "'password' must be set when 'dataplatform.loader.auth.type' is basic");
+            }
+            if (type == Type.OAUTH2 && oauth2 == null) {
+                throw new IllegalStateException("Property 'dataplatform.loader.auth.oauth2.token-uri', 'client-id' "
+                        + "and 'ssl-bundle' must be set when 'dataplatform.loader.auth.type' is oauth2");
+            }
+        }
+
+        public static Auth none() {
+            return new Auth(Type.NONE, null, null);
+        }
+
+        /**
+         * @param username user name sent to the source system
+         * @param password password sent to the source system; keep it out of the configuration
+         *                 file, e.g. in an environment variable or a mounted secret
+         */
+        public record Basic(String username, String password) {
+
+            public Basic {
+                if (username == null || username.isBlank() || password == null || password.isEmpty()) {
+                    throw new IllegalStateException(
+                            "Property 'dataplatform.loader.auth.basic.username' and 'password' must both be set");
+                }
+            }
+
+            @Override
+            public String toString() {
+                return "Basic[username=" + username + ", password=***]";
+            }
+        }
+
+        /**
+         * @param tokenUri  token endpoint, e.g.
+         *                  {@code https://keycloak/realms/internal/protocol/openid-connect/token}
+         * @param clientId  the loader's client id
+         * @param sslBundle name of the SSL bundle ({@code spring.ssl.bundle.*}) with the client
+         *                  certificate and key, and the trust store for the token endpoint
+         * @param scopes    scopes to request; none by default
+         */
+        public record OAuth2(String tokenUri, String clientId, String sslBundle, java.util.List<String> scopes) {
+
+            public OAuth2 {
+                require("token-uri", tokenUri);
+                require("client-id", clientId);
+                require("ssl-bundle", sslBundle);
+                if (!tokenUri.startsWith("https://")) {
+                    throw new IllegalStateException("Property 'dataplatform.loader.auth.oauth2.token-uri' must be an "
+                            + "https URL, because the client certificate is presented over TLS, but is " + tokenUri);
+                }
+                scopes = scopes != null ? java.util.List.copyOf(scopes) : java.util.List.of();
+            }
+
+            private static void require(String name, String value) {
+                if (value == null || value.isBlank()) {
+                    throw new IllegalStateException(
+                            "Property 'dataplatform.loader.auth.oauth2." + name + "' must be set");
+                }
+            }
         }
     }
 }

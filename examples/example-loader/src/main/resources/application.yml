@@ -32,6 +32,19 @@ dataplatform:
     retry:
       max-retries: 5
       base-delay: 1m
+    # The example system needs no credentials. A real source takes one of these; see the README,
+    # "Authenticating to the source system".
+    # auth:
+    #   type: basic
+    #   basic:
+    #     username: dp-loader
+    #     password: ${SOURCE_PASSWORD}
+    # auth:
+    #   type: oauth2
+    #   oauth2:
+    #     token-uri: https://keycloak.internal/realms/internal/protocol/openid-connect/token
+    #     client-id: dp-loader-product
+    #     ssl-bundle: loader-client   # a Spring Boot SSL bundle with the client certificate
 
 example:
   system:

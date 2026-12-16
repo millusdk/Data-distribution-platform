@@ -94,6 +94,22 @@ agree on it.
   `x-dp-original-queue` and `x-dp-failed-at` headers. The queue's `x-delivery-limit` (equal to
   `max-retries`) dead-letters a message as well if the loader stops without answering, for
   example when it crashes; such messages have no `x-dp-*` headers.
+- **A slow source can't hold a consumer.** The configuration-only loader calls the source with
+  a connect timeout (5 s) and a read timeout (30 s), and a timeout counts as a transient error
+  like any other. Without them, a source that accepts connections but never answers would block
+  a consumer thread indefinitely, and the HTTP client's default connect timeout is 3 minutes.
+  Response bodies are read up to `max-response-size` (10 MB). A larger entity is dead-lettered at
+  once, because retrying doesn't make it smaller. Other client settings, such as an SSL bundle
+  for mutual TLS, come from Spring Boot's `spring.http.clients.*`.
+- **Source authentication is configuration too.** Sources expect either basic authentication
+  or an OAuth2 access token. For OAuth2, the loader uses the client credentials grant against
+  Keycloak and authenticates with a client certificate (`tls_client_auth`) instead of a secret,
+  so no shared secret has to be distributed and rotated; the certificate comes from a Spring
+  Boot SSL bundle. Token handling (caching, renewal one minute before expiry) is Spring
+  Security's OAuth2 client, used as a library only: the loader doesn't include
+  `spring-boot-security`, so no web security is switched on for its actuator endpoints. A token
+  the source rejects is dropped, so the broker-side retry gets a new one. Authentication
+  failures count as transient errors, like an unavailable source.
 - **Longer outages.** An outage that lasts longer than all retries together still moves the
   events of that period to the DLQ, which then need to be replayed (see the roadmap).
 - **Initial load and resync.** These replay `UPSERT` events for all ids. The example system has

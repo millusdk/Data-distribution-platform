@@ -127,6 +127,67 @@ http://localhost:9200 (try `/dp-example-product/_search`).
      the shared types in your schema: `PageInfo`, the filter inputs and `SortDirection`.
    - For filtering and sorting, see [Searching](#searching).
 
+### Authenticating to the source system
+
+The configuration-only loader supports two ways to authenticate to the source system, set with
+`dataplatform.loader.auth.type`:
+
+- **`basic`:** HTTP basic authentication with a user name and password. Keep the password out
+  of the file, for example in an environment variable or a mounted secret:
+
+  ```yaml
+  dataplatform:
+    loader:
+      auth:
+        type: basic
+        basic:
+          username: dp-loader
+          password: ${SOURCE_PASSWORD}
+  ```
+
+- **`oauth2`:** the loader gets an access token from Keycloak (or another OAuth2 server) with
+  the client credentials grant and sends it to the source as a bearer token (a JWT). The loader
+  authenticates to the token endpoint with a client certificate over mutual TLS, not with a
+  secret (`tls_client_auth`, Keycloak's "X509 certificate" client authenticator). The
+  certificate, its key and the CA that signed Keycloak's certificate form a Spring Boot SSL
+  bundle. The certificate is presented only to the token endpoint.
+
+  ```yaml
+  spring:
+    ssl:
+      bundle:
+        pem:
+          loader-client:
+            keystore:
+              certificate: file:/certs/dp-loader-product.crt
+              private-key: file:/certs/dp-loader-product.key
+            truststore:
+              certificate: file:/certs/internal-ca.crt
+  dataplatform:
+    loader:
+      auth:
+        type: oauth2
+        oauth2:
+          token-uri: https://keycloak.internal/realms/internal/protocol/openid-connect/token
+          client-id: dp-loader-product
+          ssl-bundle: loader-client
+          # scopes: [products:read]   # optional
+  ```
+
+  In Keycloak, the client needs *Client authentication* on, *Service accounts roles* on, and
+  *Client Authenticator* set to *X509 Certificate* with the certificate's subject DN (for
+  example `CN=dp-loader-product`). Keycloak must see the client certificate: either it
+  terminates TLS itself with `https-client-auth=request` and a trust store that contains the CA,
+  or a proxy in front of it forwards the certificate. A token is reused until one minute before
+  it expires. When the source rejects a token (401), the loader drops it, so the retry gets a
+  new one.
+
+Either way, a failed authentication counts as a transient error: the event is retried and then
+dead-lettered with the reason in its headers. Use an `https` source URL; with `http`, the
+loader warns at startup that it sends credentials without TLS. If the source itself uses TLS
+with an internal CA, or wants a client certificate too, configure that with
+`spring.http.clients.ssl.bundle`.
+
 ## Searching
 
 Clients search with a filter language defined in the GraphQL schema. They never see
@@ -230,6 +291,15 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.loader.retry.max-retries` | `5` | Retries of a failed event after the first attempt; after that it is dead-lettered |
 | `dataplatform.loader.retry.base-delay` | `1m` | Delay before the first retry; retry *n* waits *n* × this delay (broker-side, RabbitMQ 4.3 delayed retry) |
 | `dataplatform.loader.retry.max-delay` | `max-retries` × `base-delay` | Longest delay before a retry |
+| `dataplatform.loader.http.connect-timeout` | `5s` | Longest wait for a connection to the source system; a timeout is retried like any transient error |
+| `dataplatform.loader.http.read-timeout` | `30s` | Longest wait for data from the source once connected |
+| `dataplatform.loader.http.max-response-size` | `10MB` | Largest response body accepted; a larger one is dead-lettered at once |
+| `dataplatform.loader.auth.type` | `none` | How the loader authenticates to the source: `none`, `basic` or `oauth2` (see [Authenticating to the source system](#authenticating-to-the-source-system)) |
+| `dataplatform.loader.auth.basic.username`, `.password` | | Credentials for `basic` |
+| `dataplatform.loader.auth.oauth2.token-uri` | | Token endpoint (`https`) for `oauth2` |
+| `dataplatform.loader.auth.oauth2.client-id` | | The loader's client id |
+| `dataplatform.loader.auth.oauth2.ssl-bundle` | | SSL bundle (`spring.ssl.bundle.*`) with the client certificate for the token endpoint |
+| `dataplatform.loader.auth.oauth2.scopes` | (none) | Scopes to request |
 | `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
 | `dataplatform.service.default-page-size` | `20` | Default page size |
 | `dataplatform.service.max-page-size` | `100` | Largest page size a client may request |

@@ -58,6 +58,21 @@ class HttpJsonEntityLoaderTest {
     }
 
     @Test
+    void bodyLargerThanTheMaximumIsUnprocessable() {
+        RestClient.Builder small = RestClient.builder();
+        MockRestServiceServer smallServer = MockRestServiceServer.bindTo(small).build();
+        HttpJsonEntityLoader limited = new HttpJsonEntityLoader(small.build(), URL, JsonMapper.builder().build(), 22);
+        smallServer.expect(requestTo("http://internal/api/things/1"))
+                .andRespond(withSuccess("{\"id\": \"1\", \"x\": \"123\"}", MediaType.APPLICATION_JSON));
+        smallServer.expect(requestTo("http://internal/api/things/2"))
+                .andRespond(withSuccess("{\"id\": \"2\", \"x\": \"12\"}", MediaType.APPLICATION_JSON));
+
+        assertThatExceptionOfType(UnprocessableEventException.class).isThrownBy(() -> limited.fetch("1"))
+                .withMessageContaining("more than 22 bytes");
+        assertThat(limited.fetch("2")).contains(RawJson.of("{\"id\": \"2\", \"x\": \"12\"}"));
+    }
+
+    @Test
     void sourceUrlMustContainIdPlaceholder() {
         assertThatIllegalStateException().isThrownBy(
                 () -> new HttpJsonEntityLoader(builder.build(), "http://internal/api/things", null));

@@ -60,6 +60,19 @@ class ChangeEventProcessorTest {
     }
 
     @Test
+    void upsertAndDeleteAddressTheDocumentByTheEventsEntityId() {
+        // The document's own content (here an "id" field) never determines where it is stored
+        source.put("crm-7", RawJson.of("{\"id\":\"7\"}"));
+        processor.process(ChangeEvent.upsert("demo", "item", "crm-7"));
+
+        source.remove("crm-7");
+        processor.process(ChangeEvent.delete("demo", "item", "crm-7"));
+
+        verify(store).upsert("dp-demo-item", "crm-7", RawJson.of("{\"id\":\"7\"}"));
+        verify(store).delete("dp-demo-item", "crm-7");
+    }
+
+    @Test
     void eventForAnotherEntityTypeIsUnprocessable() {
         assertThatExceptionOfType(UnprocessableEventException.class)
                 .isThrownBy(() -> processor.process(ChangeEvent.upsert("demo", "order", "1")));

@@ -60,6 +60,10 @@ agree on it.
   only. Duplicate, replayed or out-of-order events all converge to the source's state. A `DELETE`
   event for an entity that was recreated in the meantime stores the recreated entity.
 - **Deletes.** A fetch answered with `404` or `410` removes the document.
+- **Document id.** The document id in Elasticsearch is always the `entityId` of the change event,
+  for upserts and deletes alike. A delete therefore removes exactly the document an earlier
+  upsert wrote, and services look documents up by the same id. The id is never taken from the
+  document's content. If a source's ids need normalizing, the publisher does that in the event.
 - **Accepted risk: overlapping events for the same entity.** Events are processed in parallel,
   with no coordination per entity. If the same entity changes twice in quick succession and the
   fetch-and-write for the first change spans the whole fetch-and-write for the second, the older

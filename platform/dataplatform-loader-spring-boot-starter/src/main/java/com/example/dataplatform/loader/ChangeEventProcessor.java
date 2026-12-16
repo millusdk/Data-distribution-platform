@@ -15,6 +15,9 @@ import org.slf4j.LoggerFactory;
  * {@code DELETE}, fetches the current state, and what the fetch returns is written without
  * comparing it to what is stored. The change type is only informational. Processing the same
  * event twice, or events out of order, therefore converges to the internal system's state.
+ * <p>
+ * The document id is always the {@code entityId} of the event, for upserts and deletes alike,
+ * so a delete removes exactly the document an earlier upsert wrote.
  */
 public class ChangeEventProcessor {
 
@@ -39,20 +42,16 @@ public class ChangeEventProcessor {
             log.warn("Event {} is from system '{}' but this loader serves '{}'",
                     event.eventId(), event.sourceSystem(), properties.system());
         }
-        sync(loader, event);
-    }
-
-    private <T> void sync(EntityLoader<T> loader, ChangeEvent event) {
         String index = properties.indexName();
-        Optional<T> document = loader.fetch(event.entityId());
+        String documentId = event.entityId();
+        Optional<?> document = loader.fetch(documentId);
         if (document.isEmpty()) {
-            store.delete(index, event.entityId());
+            store.delete(index, documentId);
             log.info("Removed {} {}: it no longer exists (event {}, {})",
                     event.entityType(), event.entityId(), event.eventId(), event.changeType());
             return;
         }
-        T doc = document.get();
-        store.upsert(index, loader.documentId(event.entityId(), doc), doc);
+        store.upsert(index, documentId, document.get());
         log.info("Stored {} {} (event {}, {})",
                 event.entityType(), event.entityId(), event.eventId(), event.changeType());
     }

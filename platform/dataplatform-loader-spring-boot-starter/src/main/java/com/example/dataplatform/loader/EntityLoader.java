@@ -12,7 +12,9 @@ import java.util.Optional;
  * other than an HTTP endpoint.
  * <p>
  * Whatever {@link #fetch} returns is stored: the internal system is the source of truth and
- * always wins.
+ * always wins. The document is stored under the {@code entityId} of the change event, so an
+ * upsert and a later delete of the same entity always address the same document, and services
+ * can look documents up by that id.
  *
  * @param <T> document type stored in Elasticsearch: {@link RawJson} is written unchanged, any
  *            other type is serialized as JSON
@@ -28,9 +30,4 @@ public interface EntityLoader<T> {
      *         dead-lettered
      */
     Optional<T> fetch(String entityId);
-
-    /** Id of the document in Elasticsearch. Defaults to the entity id from the event. */
-    default String documentId(String entityId, T document) {
-        return entityId;
-    }
 }

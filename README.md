@@ -114,7 +114,8 @@ http://localhost:9200 (try `/dp-example-product/_search`).
    ```
 
    The loader consumes queue `dp.crm.customer` and writes to index `dp-crm-customer`. It doesn't
-   know the structure of the data: it stores the JSON as it comes. Each further entity type gets
+   know the structure of the data: it stores the JSON as it comes, under the event's `entityId`
+   as document id. Each further entity type gets
    its own loader deployment, which can be the same application with different configuration.
    For a source that needs code (several calls, authentication, not HTTP), provide one
    `EntityLoader<T>` bean instead of a `source-url`.

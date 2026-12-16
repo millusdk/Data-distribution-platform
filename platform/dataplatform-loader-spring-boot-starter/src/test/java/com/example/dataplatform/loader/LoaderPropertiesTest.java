@@ -13,7 +13,7 @@ class LoaderPropertiesTest {
 
     @Test
     void namesFollowTheConvention() {
-        LoaderProperties properties = new LoaderProperties("crm", "customer", "http://x/{id}", null, true, null, null, null);
+        LoaderProperties properties = new LoaderProperties("crm", "customer", "http://x/{id}", null, true, null, null, null, null);
 
         assertThat(properties.queueName()).isEqualTo("dp.crm.customer");
         assertThat(properties.indexName()).isEqualTo("dp-crm-customer");
@@ -21,23 +21,23 @@ class LoaderPropertiesTest {
 
     @Test
     void indexCanBeOverridden() {
-        assertThat(new LoaderProperties("crm", "customer", null, "customers-v2", true, null, null, null).indexName())
+        assertThat(new LoaderProperties("crm", "customer", null, "customers-v2", true, null, null, null, null).indexName())
                 .isEqualTo("customers-v2");
-        assertThat(new LoaderProperties("crm", "customer", null, " ", true, null, null, null).indexName())
+        assertThat(new LoaderProperties("crm", "customer", null, " ", true, null, null, null, null).indexName())
                 .isEqualTo("dp-crm-customer");
     }
 
     @Test
     void systemAndEntityTypeAreRequired() {
-        assertThatIllegalStateException().isThrownBy(() -> new LoaderProperties(null, "customer", null, null, true, null, null, null))
+        assertThatIllegalStateException().isThrownBy(() -> new LoaderProperties(null, "customer", null, null, true, null, null, null, null))
                 .withMessageContaining("dataplatform.loader.system");
-        assertThatIllegalStateException().isThrownBy(() -> new LoaderProperties("crm", " ", null, null, true, null, null, null))
+        assertThatIllegalStateException().isThrownBy(() -> new LoaderProperties("crm", " ", null, null, true, null, null, null, null))
                 .withMessageContaining("dataplatform.loader.entity-type");
     }
 
     @Test
     void retryDefaultsToFiveRetriesOneMinuteApartGrowingLinearly() {
-        LoaderProperties.Retry retry = new LoaderProperties("crm", "customer", null, null, true, null, null, null).retry();
+        LoaderProperties.Retry retry = new LoaderProperties("crm", "customer", null, null, true, null, null, null, null).retry();
 
         assertThat(retry.maxRetries()).isEqualTo(5);
         assertThat(retry.baseDelay()).isEqualTo(Duration.ofMinutes(1));
@@ -90,7 +90,7 @@ class LoaderPropertiesTest {
 
     @Test
     void authDefaultsToNoneAndBindsOauth2() {
-        assertThat(new LoaderProperties("crm", "customer", null, null, true, null, null, null).auth().type())
+        assertThat(new LoaderProperties("crm", "customer", null, null, true, null, null, null, null).auth().type())
                 .isEqualTo(LoaderProperties.Auth.Type.NONE);
 
         LoaderProperties.Auth auth = new org.springframework.boot.context.properties.bind.Binder(
@@ -129,6 +129,6 @@ class LoaderPropertiesTest {
 
     @Test
     void invalidNamesAreRejected() {
-        assertThatIllegalArgumentException().isThrownBy(() -> new LoaderProperties("crm", "Customer!", null, null, true, null, null, null));
+        assertThatIllegalArgumentException().isThrownBy(() -> new LoaderProperties("crm", "Customer!", null, null, true, null, null, null, null));
     }
 }

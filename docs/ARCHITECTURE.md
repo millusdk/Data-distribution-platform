@@ -110,6 +110,19 @@ agree on it.
   `spring-boot-security`, so no web security is switched on for its actuator endpoints. A token
   the source rejects is dropped, so the broker-side retry gets a new one. Authentication
   failures count as transient errors, like an unavailable source.
+- **A JSON Schema guards what gets stored.** Elasticsearch's strict mapping rejects unknown
+  fields but not missing ones, and one stored document without a non-null GraphQL field breaks
+  every search that includes it. A loader can therefore validate each document against a JSON
+  Schema (draft 2020-12, `format` asserted, the schema itself checked against the meta-schema at
+  startup). A document that fails is dead-lettered at once and the stored version stays, so a
+  bad record in the source makes that entity stale, not the API unusable, and the DLQ shows the
+  problem. The schema is a language-neutral form of the distribution contract that the source
+  team can validate against too. It lives with the loader while the GraphQL schema lives with
+  the service, so the two are kept aligned by convention: only fields the JSON Schema requires
+  (non-null) may be non-null in GraphQL. Enforcing required fields in Elasticsearch (an ingest
+  pipeline as `index.final_pipeline`) was considered and works, but would move this into the
+  service's index definition, away from the source contract. Validation uses networknt
+  `json-schema-validator` 3.x, which is built on Jackson 3 like the rest of the platform.
 - **Longer outages.** An outage that lasts longer than all retries together still moves the
   events of that period to the DLQ, which then need to be replayed (see the roadmap).
 - **Initial load and resync.** These replay `UPSERT` events for all ids. The example system has

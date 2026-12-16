@@ -26,11 +26,22 @@ public class ChangeEventProcessor {
     private final LoaderProperties properties;
     private final EntityLoader<?> loader;
     private final DocumentStore store;
+    private final DocumentValidator validator;
 
     public ChangeEventProcessor(LoaderProperties properties, EntityLoader<?> loader, DocumentStore store) {
+        this(properties, loader, store, DocumentValidator.NONE);
+    }
+
+    /**
+     * @param validator checks each fetched document before it is stored, e.g. against the
+     *                  JSON Schema of {@code dataplatform.loader.schema}
+     */
+    public ChangeEventProcessor(LoaderProperties properties, EntityLoader<?> loader, DocumentStore store,
+            DocumentValidator validator) {
         this.properties = properties;
         this.loader = loader;
         this.store = store;
+        this.validator = validator;
     }
 
     public void process(ChangeEvent event) {
@@ -51,6 +62,7 @@ public class ChangeEventProcessor {
                     event.entityType(), event.entityId(), event.eventId(), event.changeType());
             return;
         }
+        validator.validate(documentId, document.get());
         store.upsert(index, documentId, document.get());
         log.info("Stored {} {} (event {}, {})",
                 event.entityType(), event.entityId(), event.eventId(), event.changeType());

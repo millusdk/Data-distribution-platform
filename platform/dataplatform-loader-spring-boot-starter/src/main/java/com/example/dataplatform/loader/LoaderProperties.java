@@ -20,6 +20,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     entity-type: product                                  # entity type (required)
  *     source-url: http://internal:8081/api/products/{id}   # GET returns the entity as JSON
  *     index: dp-example-product                             # optional, this is the default
+ *     schema: classpath:schemas/product.schema.json         # optional JSON Schema of the documents
  *     retry:
  *       max-retries: 5                                      # optional, these are the defaults
  *       base-delay: 1m
@@ -51,6 +52,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param retry           how failed events are retried before they are dead-lettered
  * @param http            how {@link HttpJsonEntityLoader} calls the source system
  * @param auth            how {@link HttpJsonEntityLoader} authenticates to the source system
+ * @param schema          optional location of a JSON Schema every fetched document must match,
+ *                        e.g. {@code classpath:schemas/product.schema.json}; a document that
+ *                        doesn't match is dead-lettered instead of stored, see
+ *                        {@link JsonSchemaDocumentValidator}
  */
 @ConfigurationProperties("dataplatform.loader")
 public record LoaderProperties(
@@ -61,7 +66,8 @@ public record LoaderProperties(
         @DefaultValue("true") boolean declareTopology,
         @DefaultValue Retry retry,
         @DefaultValue Http http,
-        @DefaultValue Auth auth) {
+        @DefaultValue Auth auth,
+        String schema) {
 
     public LoaderProperties {
         if (system == null || system.isBlank()) {
@@ -77,6 +83,7 @@ public record LoaderProperties(
         retry = retry != null ? retry : Retry.defaults();
         http = http != null ? http : Http.defaults();
         auth = auth != null ? auth : Auth.none();
+        schema = blankToNull(schema);
     }
 
     /** The queue this loader consumes: {@code dp.<system>.<entityType>}. */

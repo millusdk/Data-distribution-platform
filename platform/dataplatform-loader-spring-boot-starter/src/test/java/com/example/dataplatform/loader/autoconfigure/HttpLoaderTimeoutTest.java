@@ -54,7 +54,7 @@ class HttpLoaderTimeoutTest {
 
     private static HttpJsonEntityLoader loader(String sourceUrl, Duration readTimeout) {
         LoaderProperties properties = new LoaderProperties("demo", "thing", sourceUrl, null, true, null,
-                new LoaderProperties.Http(Duration.ofSeconds(1), readTimeout, DataSize.ofKilobytes(1)), null);
+                new LoaderProperties.Http(Duration.ofSeconds(1), readTimeout, DataSize.ofKilobytes(1)), null, null);
         return DataPlatformLoaderAutoConfiguration.httpLoader(properties, RestClient.builder(),
                 ClientHttpRequestFactoryBuilder.detect(), HttpClientSettings.defaults(), null, JsonMapper.builder().build());
     }

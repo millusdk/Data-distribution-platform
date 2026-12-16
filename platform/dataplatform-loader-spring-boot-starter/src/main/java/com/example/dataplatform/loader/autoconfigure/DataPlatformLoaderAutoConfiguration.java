@@ -1,5 +1,7 @@
 package com.example.dataplatform.loader.autoconfigure;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
@@ -10,9 +12,11 @@ import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.ChangeEventProcessor;
 import com.example.dataplatform.loader.DeadLetterPublisher;
 import com.example.dataplatform.loader.DocumentStore;
+import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
+import com.example.dataplatform.loader.JsonSchemaDocumentValidator;
 import com.example.dataplatform.loader.LoaderProperties;
 import com.example.dataplatform.loader.SourceAuthentication;
 import org.slf4j.Logger;
@@ -40,6 +44,8 @@ import org.springframework.core.env.Environment;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.ssl.SslBundles;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.web.client.RestClient;
 
 /**
@@ -73,7 +79,7 @@ public class DataPlatformLoaderAutoConfiguration {
             ObjectProvider<RestClient.Builder> restClientBuilder,
             ObjectProvider<ClientHttpRequestFactoryBuilder<?>> requestFactoryBuilder,
             ObjectProvider<HttpClientSettings> httpClientSettings, ObjectProvider<SslBundles> sslBundles,
-            JsonMapper jsonMapper, DocumentStore store) {
+            JsonMapper jsonMapper, DocumentStore store, DocumentValidator validator) {
         EntityLoader<?> loader = resolveLoader(properties, loaderBeans.orderedStream().toList(),
                 () -> httpLoader(properties, restClientBuilder.getIfAvailable(RestClient::builder),
                         requestFactoryBuilder.getIfAvailable(ClientHttpRequestFactoryBuilder::detect),
@@ -83,7 +89,31 @@ public class DataPlatformLoaderAutoConfiguration {
         log.info("Loading {} of system '{}' from queue {} into index {} ({} retries, {} to {} apart)",
                 properties.entityType(), properties.system(), properties.queueName(), properties.indexName(),
                 retry.maxRetries(), retry.baseDelay(), retry.maxDelay());
-        return new ChangeEventProcessor(properties, loader, store);
+        return new ChangeEventProcessor(properties, loader, store, validator);
+    }
+
+    /**
+     * Validates fetched documents against the JSON Schema of {@code dataplatform.loader.schema};
+     * without one, every document is accepted. A missing or invalid schema stops the startup.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    DocumentValidator dataPlatformDocumentValidator(LoaderProperties properties, ResourceLoader resourceLoader,
+            JsonMapper jsonMapper) throws IOException {
+        if (properties.schema() == null) {
+            return DocumentValidator.NONE;
+        }
+        Resource resource = resourceLoader.getResource(properties.schema());
+        if (!resource.exists()) {
+            throw new IllegalStateException(
+                    "Property 'dataplatform.loader.schema': " + properties.schema() + " does not exist");
+        }
+        byte[] schema;
+        try (InputStream in = resource.getInputStream()) {
+            schema = in.readAllBytes();
+        }
+        log.info("Validating documents against the JSON Schema {}", properties.schema());
+        return new JsonSchemaDocumentValidator(schema, properties.schema(), jsonMapper);
     }
 
     /**

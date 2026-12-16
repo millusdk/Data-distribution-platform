@@ -188,6 +188,37 @@ loader warns at startup that it sends credentials without TLS. If the source its
 with an internal CA, or wants a client certificate too, configure that with
 `spring.http.clients.ssl.bundle`.
 
+### Validating documents against a JSON Schema
+
+A loader can check every fetched document against a JSON Schema before it stores it:
+
+```yaml
+dataplatform:
+  loader:
+    schema: classpath:schemas/product.schema.json   # or file:/config/product.schema.json
+```
+
+- A document that doesn't match isn't stored. The event goes to the dead-letter queue at once,
+  without retries, and `x-dp-error` says what's wrong, for example
+  `Document 2 doesn't match classpath:schemas/product.schema.json: /name: null found, string expected`.
+  **The previously stored version stays** until the source sends a valid one; the next change
+  event for that entity, or a replay from the DLQ, loads it.
+- Deletes (404 or 410 from the source) aren't validated.
+- Schemas are read as draft 2020-12 unless they say otherwise with `$schema`. `format` is
+  checked (for example `date-time`), not only annotated. A schema must be self-contained:
+  references to other files or URLs aren't fetched. At startup the schema itself is checked
+  against the JSON Schema meta-schema, and a missing or invalid schema stops the loader.
+- Documents of a custom `EntityLoader` are converted to JSON first. To check documents some
+  other way, provide your own `DocumentValidator` bean.
+
+**Convention: the JSON Schema decides what may be non-null in GraphQL.** One stored document
+without a value for a non-null (`!`) GraphQL field makes the whole list it is in null, so a
+search fails for everyone. A field may therefore be `!` in the service's GraphQL schema only if
+the JSON Schema of every loader that writes that index lists it as `required` and doesn't allow
+`null`; all other fields are nullable. The example follows this: `product.schema.json` requires
+`id` and `name`, the only `!` fields of `Product`. Documents stored before a schema was added
+aren't checked; a resync replaces them.
+
 ## Searching
 
 Clients search with a filter language defined in the GraphQL schema. They never see
@@ -300,6 +331,7 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.loader.auth.oauth2.client-id` | | The loader's client id |
 | `dataplatform.loader.auth.oauth2.ssl-bundle` | | SSL bundle (`spring.ssl.bundle.*`) with the client certificate for the token endpoint |
 | `dataplatform.loader.auth.oauth2.scopes` | (none) | Scopes to request |
+| `dataplatform.loader.schema` | (none) | JSON Schema every fetched document must match; others are dead-lettered (see [Validating documents](#validating-documents-against-a-json-schema)) |
 | `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
 | `dataplatform.service.default-page-size` | `20` | Default page size |
 | `dataplatform.service.max-page-size` | `100` | Largest page size a client may request |

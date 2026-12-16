@@ -13,5 +13,7 @@ dependencies {
     api libs.spring.boot.starter.restclient
     // Basic auth and OAuth2 client credentials towards the source systems
     implementation libs.spring.security.oauth2.client
+    // Optional validation of loaded documents against a JSON Schema
+    implementation libs.json.schema.validator
     api libs.spring.boot.starter.actuator
 }

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.example.com/dataplatform/example/product.schema.json",
+  "title": "Product",
+  "description": "A product as GET /api/products/{id} of the example system returns it. Fields that are required here may be non-null (!) in the GraphQL schema of example-service; all others must be nullable there.",
+  "type": "object",
+  "required": ["id", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+    "description": { "type": ["string", "null"] },
+    "price": { "type": ["number", "null"], "minimum": 0 },
+    "version": { "type": "integer", "minimum": 0 },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  }
+}

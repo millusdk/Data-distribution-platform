@@ -67,9 +67,14 @@ agree on it.
   to the same entity at nearly the same moment are extremely rare in the source systems, so this
   is accepted. If that changes for a system, process its events for the same entity one at a time:
   for example, use a lock per entity within the loader and a single active consumer per queue.
-- **Documents that don't fit the mapping** (for example, a new field under `dynamic: strict`) are
-  rejected by Elasticsearch with a 400. They go straight to the DLQ: update the service's index
-  definition, then replay them.
+- **Documents that don't fit the mapping** (for example, a new field under `dynamic: strict`, or a
+  value of the wrong type) go straight to the DLQ: update the service's index definition (or fix
+  the data in the source), then replay them. The loader recognizes them by Elasticsearch's error
+  type (`strict_dynamic_mapping_exception`, `document_parsing_exception`,
+  `mapper_parsing_exception`, `action_request_validation_exception`), not by the HTTP status.
+  Other 400 responses concern the index rather than the document, such as an alias without a
+  write index during a reindex, or a closed index. Those are retried like any other transient
+  failure.
 - **Missing index.** Writes require the index alias to exist, so a loader that runs before its
   service never creates an index with a guessed mapping. The write fails and is retried.
 - **Failures.** Transient errors (source or Elasticsearch down, index missing) are retried by

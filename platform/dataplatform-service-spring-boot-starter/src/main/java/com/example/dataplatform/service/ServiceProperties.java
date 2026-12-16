@@ -35,6 +35,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param minPrefixLength     minimum length of a {@code prefix} filter value
  * @param searchTimeout       how long Elasticsearch may spend on one search before it is
  *                            stopped and reported to the client as too expensive
+ * @param tieBreakerField     field added as the last sort criterion of every search, so
+ *                            results have a stable order across pages. Must be a keyword
+ *                            field with a unique value in every document.
+ * @param snapshotKeepAlive   how long a search snapshot stays open after the last search
+ *                            that used it, see {@link Snapshot}
  * @param indexes             indexes this service owns: alias to the location of the index
  *                            definition (settings and mappings JSON). They are created or
  *                            updated on startup, see {@link IndexInitializer}.
@@ -51,6 +56,8 @@ public record ServiceProperties(
         @DefaultValue("256") int maxInputLength,
         @DefaultValue("2") int minPrefixLength,
         @DefaultValue("5s") Duration searchTimeout,
+        @DefaultValue("id") String tieBreakerField,
+        @DefaultValue("1m") Duration snapshotKeepAlive,
         Map<String, String> indexes) {
 
     public ServiceProperties {
@@ -74,12 +81,19 @@ public record ServiceProperties(
             throw new IllegalStateException(
                     "Property 'dataplatform.service.search-timeout' must be positive, but is " + searchTimeout);
         }
+        if (tieBreakerField == null || tieBreakerField.isBlank()) {
+            throw new IllegalStateException("Property 'dataplatform.service.tie-breaker-field' must not be empty");
+        }
+        if (snapshotKeepAlive == null || snapshotKeepAlive.toSeconds() < 1) {
+            throw new IllegalStateException("Property 'dataplatform.service.snapshot-keep-alive' must be at least "
+                    + "1s, but is " + snapshotKeepAlive);
+        }
         indexes = indexes != null ? Map.copyOf(indexes) : Map.of();
     }
 
     /** The defaults, e.g. for tests. */
     public static ServiceProperties defaults() {
-        return new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), null);
+        return new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), null);
     }
 
     private static void requirePositive(String name, int value) {

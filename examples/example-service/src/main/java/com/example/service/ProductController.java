@@ -7,6 +7,7 @@ import java.util.Optional;
 import com.example.dataplatform.service.DocumentPage;
 import com.example.dataplatform.service.DocumentQuery;
 import com.example.dataplatform.service.DocumentRepository;
+import com.example.dataplatform.service.Snapshot;
 import com.example.dataplatform.service.query.QueryFields;
 import com.example.dataplatform.service.query.SearchArgumentParser;
 
@@ -44,8 +45,9 @@ class ProductController {
 
     @QueryMapping
     DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
-            @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size) {
+            @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size,
+            @Argument Snapshot snapshot) {
         return products.search(new DocumentQuery(search, arguments.filter(FIELDS, filter),
-                arguments.sort(FIELDS, sort), page, size));
+                arguments.sort(FIELDS, sort), page, size, snapshot));
     }
 }

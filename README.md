@@ -147,6 +147,21 @@ starter translates filters to Elasticsearch queries in one place (`Elasticsearch
   | `DateTimeFilter` | `eq`, `gt`, `gte`, `lt`, `lte`, `exists` (ISO-8601 dates or date-times with an offset) |
   | `BooleanFilter` | `eq`, `exists` |
 - **Sorting:** pass a list of `{ field: <ENUM>, direction: ASC|DESC }`, with up to 5 criteria.
+  Every search ends with the `tie-breaker-field` (`id` by default, compared as a string), so
+  results that compare equal always come in the same order and paging doesn't skip or repeat
+  them. Without `sort`, a text search is ordered by relevance and a search without text by id.
+- **Snapshots:** pages are read from the current data, so a document added or removed between
+  two requests can shift the following pages. To page through a fixed set of results, pass
+  `snapshot: {}` with the first page and `snapshot: { id: <pageInfo.snapshot> }` with the
+  following ones. The search then runs on an Elasticsearch point in time. Each request keeps the
+  snapshot open for another `snapshot-keep-alive` (1 minute); an expired snapshot is reported as
+  a bad request, and the client starts over. Elasticsearch removes expired snapshots about once
+  a minute, so one may stay usable for up to a minute longer.
+
+  ```graphql
+  { products(filter: { price: { lt: 20 } }, size: 50, snapshot: {}) {
+      items { id name } pageInfo { hasNext snapshot } } }
+  ```
 - **Limits:** filters can nest at most `max-filter-depth` levels and have at most
   `max-filter-conditions` conditions. An `in` list takes at most 1000 values. Text values and the
   `search` text take at most `max-input-length` characters, and a `prefix` needs at least
@@ -226,6 +241,8 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.service.max-input-length` | `256` | Maximum length of the `search` text and of text values in filters |
 | `dataplatform.service.min-prefix-length` | `2` | Minimum length of a `prefix` filter value |
 | `dataplatform.service.search-timeout` | `5s` | How long Elasticsearch may spend on one search; keep `spring.elasticsearch.socket-timeout` a little longer |
+| `dataplatform.service.tie-breaker-field` | `id` | Field added as the last sort criterion of every search, for a stable order. Must be a keyword field with a unique value in every document |
+| `dataplatform.service.snapshot-keep-alive` | `1m` | How long a search snapshot stays open after the last request that used it |
 
 Listener concurrency and prefetch use the standard `spring.rabbitmq.listener.simple.*`
 properties. See `examples/example-loader/src/main/resources/application.yml`. Don't enable

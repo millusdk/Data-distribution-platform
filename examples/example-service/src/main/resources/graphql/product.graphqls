@@ -4,9 +4,12 @@ type Query {
     """
     Products matching all given criteria.
     `search` is a full-text search on name and description; results are ordered by relevance
-    unless `sort` is given. `filter` narrows the results down further.
+    unless `sort` is given. `filter` narrows the results down further. Results that compare equal
+    are ordered by id, so paging is stable. Pass `snapshot` to page through a fixed snapshot of
+    the data while it changes.
     """
-    products(search: String, filter: ProductFilter, sort: [ProductSort!], page: Int, size: Int): ProductPage!
+    products(search: String, filter: ProductFilter, sort: [ProductSort!], page: Int, size: Int,
+            snapshot: SnapshotInput): ProductPage!
 }
 
 type Product {

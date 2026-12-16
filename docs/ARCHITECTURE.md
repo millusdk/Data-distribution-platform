@@ -136,6 +136,16 @@ agree on it.
   fields apart with no code per data model. Services only tune the limit, and optionally weights
   with `@cost`. Batched fetches (`@BatchMapping`) are counted per item, which overestimates them:
   the limit errs on the side of refusing.
+- **Stable paging by default, snapshots on request.** Every search ends its sort with a
+  tie-breaker field (`id`), because Elasticsearch can't sort on `_id` and ties would otherwise
+  come back in arbitrary order. That makes paging repeatable as long as the data doesn't
+  change. Clients that must see a consistent set while the data changes ask for a snapshot,
+  which is an Elasticsearch point in time with a keep-alive refreshed on every request. Paging
+  stays offset-based (`page`, `size`), so the GraphQL API keeps one paging model. A point-in-time
+  id names the indexes it covers, not the one the service owns, so the repository always adds an
+  `_index` filter: a snapshot opened on another index returns nothing. Open snapshots hold
+  resources in the cluster (`search.max_open_pit_context`, 300 per node by default), so
+  snapshots depend on the rate limiting still open in review finding H4.
 - **The source endpoint is the distribution contract.** The loader can't filter or reshape the
   data, so the internal system's endpoint must return only what may leave the system. GraphQL
   only exposes the fields declared in the schema. Even so, anything returned is stored in the

@@ -14,6 +14,7 @@ import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch.core.GetResponse;
 import co.elastic.clients.elasticsearch.core.MgetResponse;
+import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import com.example.dataplatform.service.query.ElasticsearchFilters;
@@ -31,6 +32,9 @@ public class DocumentRepository<T> {
 
     /** Elasticsearch's default {@code index.max_result_window}. */
     private static final int MAX_RESULT_WINDOW = 10_000;
+
+    /** Point-in-time ids are a few hundred characters per shard; anything far longer is not one. */
+    private static final int MAX_SNAPSHOT_ID_LENGTH = 8_192;
 
     private final ElasticsearchClient client;
     private final ServiceProperties properties;
@@ -111,18 +115,26 @@ public class DocumentRepository<T> {
                     "search takes at most " + properties.maxInputLength() + " characters");
         }
         String timeout = properties.searchTimeout().toMillis() + "ms";
+        String keepAlive = properties.snapshotKeepAlive().toMillis() + "ms";
         try {
+            String snapshot = snapshotFor(query.snapshot(), keepAlive);
             SearchResponse<T> response = client.search(s -> {
-                s.index(index)
-                        .timeout(timeout)
+                if (snapshot != null) {
+                    // A point-in-time search names no index. Its id names the indexes it was
+                    // opened on, and a client could pass one opened on an index this
+                    // repository doesn't own: the _index filter (alias names work) keeps
+                    // anything outside it out.
+                    s.pit(p -> p.id(snapshot).keepAlive(k -> k.time(keepAlive)));
+                }
+                else {
+                    s.index(index);
+                }
+                s.timeout(timeout)
                         .from(page * size)
                         .size(size)
                         .trackTotalHits(t -> t.enabled(true))
-                        .query(q -> q.bool(b -> buildQuery(b, query)));
-                for (Sort sort : query.sort()) {
-                    s.sort(o -> o.field(f -> f.field(sort.field())
-                            .order(sort.ascending() ? SortOrder.Asc : SortOrder.Desc)));
-                }
+                        .query(q -> q.bool(b -> buildQuery(b, query, snapshot != null)));
+                addSort(s, query);
                 return s;
             }, documentType);
             if (response.timedOut()) {
@@ -130,13 +142,22 @@ public class DocumentRepository<T> {
                 // an incomplete page would look like a complete one, so refuse it
                 throw new SearchTimeoutException(index, properties.searchTimeout());
             }
+            if (snapshot != null && hasMissingContext(response)) {
+                // Some shards no longer hold the snapshot; the rest would give a partial page
+                throw new SnapshotExpiredException();
+            }
             long total = response.hits().total() != null ? response.hits().total().value() : 0;
             List<T> items = response.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).toList();
-            return new DocumentPage<>(items, PageInfo.of(page, size, total));
+            // Elasticsearch may hand out a new id for the snapshot; the latest one must be used
+            String nextSnapshot = snapshot == null ? null : response.pitId() != null ? response.pitId() : snapshot;
+            return new DocumentPage<>(items, PageInfo.of(page, size, total, nextSnapshot));
         }
         catch (ElasticsearchException ex) {
             if (isIndexMissing(ex)) {
                 return DocumentPage.empty(page, size);
+            }
+            if (query.snapshot() != null && query.snapshot().id() != null && isUnknownSnapshot(ex)) {
+                throw new SnapshotExpiredException();
             }
             throw ex;
         }
@@ -145,7 +166,41 @@ public class DocumentRepository<T> {
         }
     }
 
-    private BoolQuery.Builder buildQuery(BoolQuery.Builder bool, DocumentQuery query) {
+    /** The point in time to search on: the given one, a newly opened one, or none. */
+    private String snapshotFor(Snapshot snapshot, String keepAlive) throws IOException {
+        if (snapshot == null) {
+            return null;
+        }
+        if (snapshot.id() != null) {
+            if (snapshot.id().isBlank() || snapshot.id().length() > MAX_SNAPSHOT_ID_LENGTH) {
+                throw new SnapshotExpiredException();
+            }
+            return snapshot.id();
+        }
+        return client.openPointInTime(o -> o.index(index).keepAlive(k -> k.time(keepAlive))).id();
+    }
+
+    /**
+     * The client's sort, then the tie-breaker, so documents that compare equal keep their
+     * order between pages. Without a sort, a text search is ordered by relevance and a search
+     * without text by the tie-breaker alone.
+     */
+    private void addSort(SearchRequest.Builder s, DocumentQuery query) {
+        String tieBreaker = properties.tieBreakerField();
+        boolean relevance = query.sort().isEmpty() && query.text() != null && !query.text().isBlank();
+        if (relevance) {
+            s.sort(o -> o.score(sc -> sc.order(SortOrder.Desc)));
+        }
+        for (Sort sort : query.sort()) {
+            s.sort(o -> o.field(f -> f.field(sort.field())
+                    .order(sort.ascending() ? SortOrder.Asc : SortOrder.Desc)));
+        }
+        if (query.sort().stream().noneMatch(sort -> sort.field().equals(tieBreaker))) {
+            s.sort(o -> o.field(f -> f.field(tieBreaker).order(SortOrder.Asc)));
+        }
+    }
+
+    private BoolQuery.Builder buildQuery(BoolQuery.Builder bool, DocumentQuery query, boolean onSnapshot) {
         if (query.text() != null && !query.text().isBlank()) {
             if (searchFields.isEmpty()) {
                 bool.must(m -> m.multiMatch(mm -> mm.query(query.text())));
@@ -157,7 +212,31 @@ public class DocumentRepository<T> {
         if (query.filter() != null) {
             bool.filter(ElasticsearchFilters.toQuery(query.filter()));
         }
+        if (onSnapshot) {
+            bool.filter(f -> f.term(t -> t.field("_index").value(index)));
+        }
         return bool;
+    }
+
+    private static boolean hasMissingContext(SearchResponse<?> response) {
+        return response.shards() != null && response.shards().failures().stream()
+                .anyMatch(failure -> "search_context_missing_exception".equals(failure.reason().type()));
+    }
+
+    /**
+     * An expired point in time (404, reported as a search phase failure whose root cause is the
+     * missing context), or an id that isn't one (400).
+     */
+    private static boolean isUnknownSnapshot(ElasticsearchException ex) {
+        if (ex.error() == null) {
+            return false;
+        }
+        if (ex.status() == 404) {
+            return "search_context_missing_exception".equals(ex.error().type())
+                    || ex.error().rootCause().stream()
+                            .anyMatch(cause -> "search_context_missing_exception".equals(cause.type()));
+        }
+        return ex.status() == 400 && "illegal_argument_exception".equals(ex.error().type());
     }
 
     private static boolean isIndexMissing(ElasticsearchException ex) {

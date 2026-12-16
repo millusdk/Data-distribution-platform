@@ -20,6 +20,22 @@ type PageInfo {
     totalPages: Int!
     "Whether a next page exists."
     hasNext: Boolean!
+    """
+    The snapshot this page was read from, when the search asked for one. Pass it as
+    `snapshot: { id: ... }` to read the next pages from the same snapshot.
+    """
+    snapshot: String
+}
+
+"""
+Searches a snapshot of the data (a point in time), so results don't shift while a client pages
+through them: documents added, changed or deleted after the snapshot was taken don't show up.
+Pass `{}` to take a new snapshot, then the `pageInfo.snapshot` of each page to continue. A
+snapshot stays available for a while (1 minute by default) after the last search that used it.
+"""
+input SnapshotInput {
+    "The snapshot to continue; leave it out to take a new one."
+    id: String
 }
 
 # --- Search filters ---------------------------------------------------------------------

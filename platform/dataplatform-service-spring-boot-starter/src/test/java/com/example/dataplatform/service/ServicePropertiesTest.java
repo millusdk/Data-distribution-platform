@@ -29,13 +29,13 @@ class ServicePropertiesTest {
     @Test
     void invalidLimitsAreRejected() {
         assertThatIllegalStateException()
-                .isThrownBy(() -> new ServiceProperties(20, 100, 10, 0, 10, 5, 50, 256, 2, Duration.ofSeconds(5), null))
+                .isThrownBy(() -> new ServiceProperties(20, 100, 10, 0, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), null))
                 .withMessageContaining("max-query-cost");
         assertThatIllegalStateException()
-                .isThrownBy(() -> new ServiceProperties(200, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), null))
+                .isThrownBy(() -> new ServiceProperties(200, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), null))
                 .withMessageContaining("default-page-size");
         assertThatIllegalStateException()
-                .isThrownBy(() -> new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ZERO, null))
+                .isThrownBy(() -> new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ZERO, "id", Duration.ofMinutes(1), null))
                 .withMessageContaining("search-timeout");
     }
 }

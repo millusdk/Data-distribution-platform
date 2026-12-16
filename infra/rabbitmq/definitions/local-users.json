@@ -1,0 +1,11 @@
+{
+  "users": [
+    { "name": "guest", "password_hash": "atQJGBQRAWIVvAi4W4+ZeN2CcXxEiee3lC8HaIaxqbDM1xaw", "hashing_algorithm": "rabbit_password_hashing_sha256", "tags": ["administrator"] }
+  ],
+  "vhosts": [
+    { "name": "/" }
+  ],
+  "permissions": [
+    { "user": "guest", "vhost": "/", "configure": ".*", "write": ".*", "read": ".*" }
+  ]
+}

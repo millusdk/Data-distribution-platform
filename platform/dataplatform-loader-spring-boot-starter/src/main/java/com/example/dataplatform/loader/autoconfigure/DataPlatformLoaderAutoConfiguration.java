@@ -216,6 +216,14 @@ public class DataPlatformLoaderAutoConfiguration {
         };
     }
 
+    /** Checks that the bootstrap created this loader's queues; stops the startup if not. */
+    @Bean
+    @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", havingValue = "false",
+            matchIfMissing = true)
+    TopologyVerifier dataPlatformTopologyVerifier(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
+        return new TopologyVerifier(rabbitTemplate, properties);
+    }
+
     /**
      * Declares the loader's part of the topology described in {@link Topology}: the system's
      * exchanges (shared with the system's other loaders; declaring them again is a no-op), and
@@ -228,9 +236,12 @@ public class DataPlatformLoaderAutoConfiguration {
      * once it has failed more than {@code max-retries} times. Normally the loader dead-letters
      * the message itself on the last attempt, so it can add the reason; the limit covers a
      * loader that stops without answering.
+     * <p>
+     * Only with {@code declare-topology=true}, for local development: normally the broker's
+     * bootstrap creates exactly this topology, and {@link TopologyVerifier} checks it.
      */
     @Bean
-    @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", havingValue = "true")
     Declarables dataPlatformTopology(LoaderProperties properties) {
         String system = properties.system();
         String entityType = properties.entityType();

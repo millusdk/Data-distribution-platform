@@ -14,6 +14,10 @@ services:
       - "15672:15672"   # Management UI (guest/guest)
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      # Bootstrap: the platform's exchanges, queues and bindings (plus the local guest user) are
+      # imported when the broker starts, before any loader or internal system connects
+      - ./infra/rabbitmq/definitions:/etc/rabbitmq/definitions:ro
+      - ./infra/rabbitmq/20-definitions.conf:/etc/rabbitmq/conf.d/20-definitions.conf:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s

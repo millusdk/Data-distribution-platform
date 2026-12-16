@@ -1,0 +1,31 @@
+{
+  "vhosts": [
+    { "name": "/" }
+  ],
+  "exchanges": [
+    { "name": "dp.example.changes", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
+    { "name": "dp.example.dlx", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
+  ],
+  "queues": [
+    {
+      "name": "dp.example.product", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-delayed-retry-type": "failed",
+        "x-delayed-retry-min": 60000,
+        "x-delayed-retry-max": 300000,
+        "x-dead-letter-exchange": "dp.example.dlx",
+        "x-dead-letter-routing-key": "dp.example.product.dlq"
+      }
+    },
+    {
+      "name": "dp.example.product.dlq", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": { "x-queue-type": "quorum" }
+    }
+  ],
+  "bindings": [
+    { "source": "dp.example.changes", "vhost": "/", "destination": "dp.example.product", "destination_type": "queue", "routing_key": "product", "arguments": {} },
+    { "source": "dp.example.dlx", "vhost": "/", "destination": "dp.example.product.dlq", "destination_type": "queue", "routing_key": "dp.example.product.dlq", "arguments": {} }
+  ]
+}

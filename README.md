@@ -91,7 +91,10 @@ http://localhost:9200 (try `/dp-example-product/_search`).
 
 ## Adding a new internal system
 
-1. **Publisher (in the internal system).** Publish a JSON `ChangeEvent` to exchange
+1. **RabbitMQ topology (broker bootstrap).** Add the system's exchanges and each entity type's
+   queue, dead-letter queue and bindings to the broker's bootstrap, and apply it before the
+   loader or the internal system is deployed. See [RabbitMQ topology](#rabbitmq-topology).
+2. **Publisher (in the internal system).** Publish a JSON `ChangeEvent` to exchange
    `dp.<system>.changes` with routing key `<entityType>`.
 
    ```json
@@ -102,7 +105,7 @@ http://localhost:9200 (try `/dp-example-product/_search`).
    The internal system also needs an endpoint that returns the current state of an entity as a
    JSON object, and returns `404` (or `410`) once the entity no longer exists. Only return fields
    that may be distributed: the loader stores everything the endpoint returns.
-2. **Loader, one per entity type.** This needs configuration only. Create a Spring Boot app that
+3. **Loader, one per entity type.** This needs configuration only. Create a Spring Boot app that
    depends on `dataplatform-loader-spring-boot-starter`, and configure the entity type and its URL:
 
    ```yaml
@@ -119,13 +122,68 @@ http://localhost:9200 (try `/dp-example-product/_search`).
    its own loader deployment, which can be the same application with different configuration.
    For a source that needs code (several calls, authentication, not HTTP), provide one
    `EntityLoader<T>` bean instead of a `source-url`.
-3. **Service.** Create a Spring Boot app that depends on `dataplatform-service-spring-boot-starter`.
+4. **Service.** Create a Spring Boot app that depends on `dataplatform-service-spring-boot-starter`.
    - Add the index definition (settings and mappings) as `src/main/resources/elasticsearch/<entityType>.json`
      and register it under `dataplatform.service.indexes`. The service creates the index on startup.
    - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`.
    - Add a schema under `src/main/resources/graphql/` plus `@QueryMapping` controllers. You can use
      the shared types in your schema: `PageInfo`, the filter inputs and `SortDirection`.
    - For filtering and sorting, see [Searching](#searching).
+
+### RabbitMQ topology
+
+The exchanges, queues and bindings are part of the shared infrastructure. They are created
+by a bootstrap step for RabbitMQ, before any loader or internal system is deployed, so an
+event can't be published before its queue exists. RabbitMQ drops a message that no queue
+receives, without telling the publisher.
+
+The bootstrap is a set of [RabbitMQ definitions](https://www.rabbitmq.com/docs/definitions)
+in `infra/rabbitmq/definitions/`:
+
+- `topology.json`: the platform's exchanges, queues and bindings, for every environment.
+- `local-users.json`: the `guest` user, only for local development. Other environments
+  provision their users their own way.
+
+`docker compose` mounts the directory and imports it when the broker starts
+(`infra/rabbitmq/20-definitions.conf`). In other environments, apply `topology.json` as part
+of setting up the broker, with the same configuration, or with
+`rabbitmqadmin definitions import` or the management API (`POST /api/definitions`). Importing
+is idempotent: what exists stays as it is, so the definitions can be applied on every
+deployment.
+
+For each internal system `<sys>` and entity type `<type>`, `topology.json` holds:
+
+| Kind | Name | Details |
+|---|---|---|
+| Exchange | `dp.<sys>.changes` | topic |
+| Exchange | `dp.<sys>.dlx` | direct |
+| Queue | `dp.<sys>.<type>` | quorum, with the retry arguments below |
+| Queue | `dp.<sys>.<type>.dlq` | quorum |
+| Binding | `dp.<sys>.changes` → `dp.<sys>.<type>` | routing key `<type>` |
+| Binding | `dp.<sys>.dlx` → `dp.<sys>.<type>.dlq` | routing key `dp.<sys>.<type>.dlq` |
+
+The queue's arguments must match the loader's `dataplatform.loader.retry.*` settings:
+
+| Argument | Value |
+|---|---|
+| `x-queue-type` | `quorum` |
+| `x-delivery-limit` | `max-retries` |
+| `x-delayed-retry-type` | `failed` |
+| `x-delayed-retry-min` | `base-delay` in milliseconds |
+| `x-delayed-retry-max` | `max-delay` in milliseconds |
+| `x-dead-letter-exchange` | `dp.<sys>.dlx` |
+| `x-dead-letter-routing-key` | `dp.<sys>.<type>.dlq` |
+
+RabbitMQ only applies queue arguments when it creates a queue, so changing them later means
+recreating the queue. The example loader has a test (`RabbitTopologyDefinitionsTest`) that
+compares `topology.json` with its configuration; a loader of your own can copy it.
+
+**Loaders don't create the topology.** At startup, a loader checks that its queue and
+dead-letter queue exist, and stops with an error naming the missing queue if they don't.
+Internal systems don't declare anything either: they publish to `dp.<sys>.changes`. For local
+development against a broker without the bootstrap, set
+`dataplatform.loader.declare-topology=true`, and the loader declares its part of the
+topology as described above.
 
 ### Authenticating to the source system
 
@@ -318,7 +376,7 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.loader.entity-type` | (required) | The one entity type this loader handles; with the system, determines the queue `dp.<system>.<type>` and the index |
 | `dataplatform.loader.source-url` | (required unless an `EntityLoader` bean is provided) | URL the entity is fetched from, with `{id}` as placeholder |
 | `dataplatform.loader.index` | `dp-<system>-<type>` | Index alias to write to |
-| `dataplatform.loader.declare-topology` | `true` | Declare the exchanges, the queue and its DLQ on startup |
+| `dataplatform.loader.declare-topology` | `false` | Declare the exchanges, the queue and its DLQ on startup, for local development without the bootstrap. Off: the loader checks at startup that its queues exist (see [RabbitMQ topology](#rabbitmq-topology)) |
 | `dataplatform.loader.retry.max-retries` | `5` | Retries of a failed event after the first attempt; after that it is dead-lettered |
 | `dataplatform.loader.retry.base-delay` | `1m` | Delay before the first retry; retry *n* waits *n* × this delay (broker-side, RabbitMQ 4.3 delayed retry) |
 | `dataplatform.loader.retry.max-delay` | `max-retries` × `base-delay` | Longest delay before a retry |

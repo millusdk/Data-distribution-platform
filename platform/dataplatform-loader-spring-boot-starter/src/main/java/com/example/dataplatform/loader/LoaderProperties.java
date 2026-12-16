@@ -48,7 +48,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                        when the application provides its own {@link EntityLoader} bean.
  * @param index           Elasticsearch index alias to write to; defaults to
  *                        {@code dp-<system>-<entityType>}
- * @param declareTopology whether to declare the RabbitMQ exchanges and queues on startup
+ * @param declareTopology whether the loader declares its RabbitMQ exchanges, queues and bindings
+ *                        on startup. Off by default: the topology is part of the broker's
+ *                        bootstrap, and the loader only checks that its queues exist. Turn it
+ *                        on for local development against a broker without the bootstrap.
  * @param retry           how failed events are retried before they are dead-lettered
  * @param http            how {@link HttpJsonEntityLoader} calls the source system
  * @param auth            how {@link HttpJsonEntityLoader} authenticates to the source system
@@ -63,7 +66,7 @@ public record LoaderProperties(
         String entityType,
         String sourceUrl,
         String index,
-        @DefaultValue("true") boolean declareTopology,
+        @DefaultValue("false") boolean declareTopology,
         @DefaultValue Retry retry,
         @DefaultValue Http http,
         @DefaultValue Auth auth,

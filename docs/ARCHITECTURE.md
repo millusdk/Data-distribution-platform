@@ -30,9 +30,9 @@ Each logical internal system (`<sys>`) gets its own:
 
 | Resource | Name | Owner |
 |---|---|---|
-| Topic exchange | `dp.<sys>.changes` (routing key = entity type) | declared by publisher and loader |
-| Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | loader starter |
-| Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | loader starter |
+| Topic exchange | `dp.<sys>.changes` (routing key = entity type) | broker bootstrap (`infra/rabbitmq/definitions`) |
+| Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks it exists |
+| Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | broker bootstrap; the loader checks it exists |
 | Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | service starter (created from the service's index definition) |
 | Loader application per entity type | e.g. `example-loader` (products) | system team |
 | GraphQL service application | e.g. `example-service` | system team |
@@ -110,6 +110,19 @@ agree on it.
   `spring-boot-security`, so no web security is switched on for its actuator endpoints. A token
   the source rejects is dropped, so the broker-side retry gets a new one. Authentication
   failures count as transient errors, like an unavailable source.
+- **The RabbitMQ topology is infrastructure, created before the applications.** Exchanges,
+  queues and bindings come from RabbitMQ definitions that are applied when the shared
+  infrastructure is set up, before loaders and internal systems are deployed. Previously the
+  loader declared its queue at startup, and RabbitMQ silently dropped every event published
+  before that: on a first deployment, for a new entity type, or after a queue was recreated.
+  With the topology in place first, that window doesn't exist. Loaders only check, with a
+  passive declare, that their queues exist, and fail at startup if they don't, rather than
+  creating a queue with arguments nobody reviewed. Internal systems declare nothing. The cost
+  is that queue arguments live in two places, the definitions and the loader's retry settings;
+  a test in the example compares them. Declaring from the loader is still available for local
+  development (`declare-topology=true`). Considered instead: an alternate exchange to collect
+  unroutable events, and publisher confirms with `mandatory` (roadmap item 2, still useful for
+  broker outages, but not needed for ordering).
 - **A JSON Schema guards what gets stored.** Elasticsearch's strict mapping rejects unknown
   fields but not missing ones, and one stored document without a non-null GraphQL field breaks
   every search that includes it. A loader can therefore validate each document against a JSON

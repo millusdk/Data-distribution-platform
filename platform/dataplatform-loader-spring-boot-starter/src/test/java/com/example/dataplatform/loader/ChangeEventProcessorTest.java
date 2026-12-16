@@ -5,51 +5,32 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
-import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 
 import com.example.dataplatform.events.ChangeEvent;
 import org.junit.jupiter.api.Test;
 
 class ChangeEventProcessorTest {
 
-    record Item(String id, long revision) {
-    }
+    private final Map<String, RawJson> source = new HashMap<>();
 
-    private final Map<String, Item> source = new java.util.HashMap<>();
-
-    private final EntityLoader<Item> itemLoader = new EntityLoader<>() {
-        @Override
-        public String entityType() {
-            return "item";
-        }
-
-        @Override
-        public Optional<Item> fetch(String entityId) {
-            return Optional.ofNullable(source.get(entityId));
-        }
-
-        @Override
-        public OptionalLong version(Item document) {
-            return OptionalLong.of(document.revision());
-        }
-    };
+    private final EntityLoader<RawJson> itemLoader = entityId -> Optional.ofNullable(source.get(entityId));
 
     private final DocumentStore store = mock(DocumentStore.class);
     private final ChangeEventProcessor processor = new ChangeEventProcessor(
-            new EntityLoaderRegistry(new LoaderProperties("demo", true, 5, null), List.of(itemLoader)), store);
+            new LoaderProperties("demo", "item", null, null, true, 5), itemLoader, store);
 
     @Test
-    void upsertStoresCurrentStateWithVersion() {
-        source.put("1", new Item("1", 7));
+    void upsertStoresWhatTheSourceReturns() {
+        source.put("1", RawJson.of("{\"anything\":[1,2,3]}"));
 
         processor.process(ChangeEvent.upsert("demo", "item", "1"));
 
-        verify(store).ensureIndex("item");
-        verify(store).upsert("dp-demo-item", "1", new Item("1", 7), OptionalLong.of(7));
+        verify(store).upsert("dp-demo-item", "1", RawJson.of("{\"anything\":[1,2,3]}"));
     }
 
     @Test
@@ -57,22 +38,42 @@ class ChangeEventProcessorTest {
         processor.process(ChangeEvent.upsert("demo", "item", "2"));
 
         verify(store).delete("dp-demo-item", "2");
-        verify(store, never()).upsert(any(), any(), any(), any());
+        verify(store, never()).upsert(any(), any(), any());
     }
 
     @Test
-    void deleteEventDeletesWithoutFetching() {
-        source.put("3", new Item("3", 1));
+    void deleteEventOfEntityThatStillExistsStoresIt() {
+        // e.g. deleted and recreated before the DELETE event was processed: the source wins
+        source.put("3", RawJson.of("{\"name\":\"recreated\"}"));
 
         processor.process(ChangeEvent.delete("demo", "item", "3"));
 
-        verify(store).delete("dp-demo-item", "3");
-        verify(store, never()).upsert(any(), any(), any(), any());
+        verify(store).upsert("dp-demo-item", "3", RawJson.of("{\"name\":\"recreated\"}"));
+        verify(store, never()).delete(any(), any());
     }
 
     @Test
-    void unknownEntityTypeIsUnprocessable() {
+    void deleteEventOfMissingEntityDeletesDocument() {
+        processor.process(ChangeEvent.delete("demo", "item", "4"));
+
+        verify(store).delete("dp-demo-item", "4");
+    }
+
+    @Test
+    void eventForAnotherEntityTypeIsUnprocessable() {
         assertThatExceptionOfType(UnprocessableEventException.class)
                 .isThrownBy(() -> processor.process(ChangeEvent.upsert("demo", "order", "1")));
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void writesToConfiguredIndex() {
+        ChangeEventProcessor custom = new ChangeEventProcessor(
+                new LoaderProperties("demo", "item", null, "items-v2", true, 5), itemLoader, store);
+        source.put("5", RawJson.of("{}"));
+
+        custom.process(ChangeEvent.upsert("demo", "item", "5"));
+
+        verify(store).upsert("items-v2", "5", RawJson.of("{}"));
     }
 }

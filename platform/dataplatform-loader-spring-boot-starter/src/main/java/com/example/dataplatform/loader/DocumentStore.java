@@ -1,22 +1,13 @@
 package com.example.dataplatform.loader;
 
-import java.util.OptionalLong;
-
 /**
- * Write side of the storage layer, as seen by the loaders.
+ * Write side of the storage layer, as seen by the loaders. Loaders never create indexes or
+ * mappings: those belong to the service that reads the index.
  */
 public interface DocumentStore {
 
-    /** Makes sure the index (alias) for the entity type exists, creating it if needed. */
-    void ensureIndex(String entityType);
-
-    /**
-     * Creates or replaces a document.
-     *
-     * @return {@code false} if the write was skipped because the index already holds a newer
-     *         version
-     */
-    boolean upsert(String index, String id, Object document, OptionalLong version);
+    /** Creates or replaces a document with the state fetched from the internal system. */
+    void upsert(String index, String id, Object document);
 
     /** Deletes a document; deleting a document that does not exist is not an error. */
     void delete(String index, String id);

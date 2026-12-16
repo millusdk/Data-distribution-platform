@@ -1,11 +1,11 @@
 // Loader for the example system: keeps the dp-example-product index in sync.
+// Configuration only (application.yml): the loader starter does the work.
 plugins {
     id 'dataplatform.spring-boot-application'
 }
 
 dependencies {
     implementation project(':platform:dataplatform-loader-spring-boot-starter')
-    implementation libs.spring.boot.starter.restclient
     // Only for exposing actuator health/metrics over HTTP
     implementation libs.spring.boot.starter.webmvc
 }

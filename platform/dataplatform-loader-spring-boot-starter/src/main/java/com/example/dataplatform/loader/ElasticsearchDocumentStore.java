@@ -1,105 +1,50 @@
 package com.example.dataplatform.loader;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.util.OptionalLong;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
-import co.elastic.clients.elasticsearch._types.VersionType;
-import co.elastic.clients.elasticsearch.indices.CreateIndexRequest;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
-import org.springframework.core.io.Resource;
-import org.springframework.core.io.ResourceLoader;
+import co.elastic.clients.util.BinaryData;
+import co.elastic.clients.util.ContentType;
 
 /**
  * {@link DocumentStore} backed by Elasticsearch.
  * <p>
- * Each entity type is stored in its own index, addressed through an alias
- * ({@code dp-<system>-<entityType>}) that points to a physical index
- * ({@code dp-<system>-<entityType>-000001}). Services always read through the alias, so an
- * index can later be rebuilt with a new mapping and swapped in without downtime.
+ * Documents are written through the index alias ({@code dp-<system>-<entityType>}), which the
+ * service owning the index creates together with its mapping. Writes require the alias to
+ * exist, so a loader that runs before its service never creates an index with a guessed
+ * (dynamic) mapping; the write fails and the event is retried.
+ * <p>
+ * Writes are unconditional: the loader always stores what the internal system returned.
  */
 public class ElasticsearchDocumentStore implements DocumentStore {
 
-    private static final Logger log = LoggerFactory.getLogger(ElasticsearchDocumentStore.class);
-
     private final ElasticsearchClient client;
-    private final EntityLoaderRegistry registry;
-    private final ResourceLoader resourceLoader;
-    private final Set<String> knownIndexes = ConcurrentHashMap.newKeySet();
 
-    public ElasticsearchDocumentStore(ElasticsearchClient client, EntityLoaderRegistry registry,
-            ResourceLoader resourceLoader) {
+    public ElasticsearchDocumentStore(ElasticsearchClient client) {
         this.client = client;
-        this.registry = registry;
-        this.resourceLoader = resourceLoader;
     }
 
     @Override
-    public void ensureIndex(String entityType) {
-        String alias = registry.indexName(entityType);
-        if (knownIndexes.contains(alias)) {
-            return;
-        }
+    public void upsert(String index, String id, Object document) {
+        Object body = document instanceof RawJson raw
+                ? BinaryData.of(raw.bytes(), ContentType.APPLICATION_JSON)
+                : document;
         try {
-            if (!client.indices().exists(e -> e.index(alias)).value()) {
-                createIndex(alias, registry.mappingLocation(entityType));
-            }
-            knownIndexes.add(alias);
-        }
-        catch (IOException ex) {
-            throw new UncheckedIOException("Could not check or create index " + alias, ex);
-        }
-    }
-
-    private void createIndex(String alias, String mappingLocation) throws IOException {
-        String physicalIndex = alias + "-000001";
-        Resource mapping = resourceLoader.getResource(mappingLocation);
-        CreateIndexRequest.Builder request = new CreateIndexRequest.Builder();
-        if (mapping.exists()) {
-            try (InputStream json = mapping.getInputStream()) {
-                request.withJson(json);
-            }
-        }
-        else {
-            log.warn("No index definition found at {}; index {} uses dynamic mapping", mappingLocation, alias);
-        }
-        request.index(physicalIndex).aliases(alias, a -> a.isWriteIndex(true));
-        try {
-            client.indices().create(request.build());
-            log.info("Created index {} with alias {}", physicalIndex, alias);
+            client.index(i -> i.index(index).id(id).document(body).requireAlias(true));
         }
         catch (ElasticsearchException ex) {
-            // Another loader instance may have created it concurrently
-            if (!"resource_already_exists_exception".equals(ex.error().type())) {
-                throw ex;
+            if (isMissingIndex(ex)) {
+                throw new IllegalStateException("Index alias " + index + " does not exist yet. It is created by "
+                        + "the service that owns the index; is that service running?", ex);
             }
-        }
-    }
-
-    @Override
-    public boolean upsert(String index, String id, Object document, OptionalLong version) {
-        try {
-            client.index(i -> {
-                i.index(index).id(id).document(document);
-                if (version.isPresent()) {
-                    i.version(version.getAsLong()).versionType(VersionType.ExternalGte);
-                }
-                return i;
-            });
-            return true;
-        }
-        catch (ElasticsearchException ex) {
-            if (ex.status() == 409) {
-                // The index already holds a newer version: this event is stale, nothing to do
-                log.debug("Skipped stale write of {}/{} (version {})", index, id, version);
-                return false;
+            if (ex.status() == 400) {
+                // The document does not fit the index mapping (e.g. a new field in a "strict"
+                // mapping). Retrying cannot help: dead-letter it, and replay it once the
+                // service has updated the mapping.
+                throw new UnprocessableEventException("Elasticsearch rejected the document " + index + "/" + id
+                        + ": " + (ex.error() != null ? ex.error().reason() : ex.getMessage()), ex);
             }
             throw ex;
         }
@@ -114,6 +59,7 @@ public class ElasticsearchDocumentStore implements DocumentStore {
             client.delete(d -> d.index(index).id(id));
         }
         catch (ElasticsearchException ex) {
+            // Missing document or missing index: either way there is nothing to delete
             if (ex.status() != 404) {
                 throw ex;
             }
@@ -121,5 +67,11 @@ public class ElasticsearchDocumentStore implements DocumentStore {
         catch (IOException ex) {
             throw new UncheckedIOException("Could not delete document " + index + "/" + id, ex);
         }
+    }
+
+    private static boolean isMissingIndex(ElasticsearchException ex) {
+        String type = ex.error() != null ? ex.error().type() : null;
+        return "index_not_found_exception".equals(type)
+                || (type != null && type.contains("alias") && ex.status() == 404);
     }
 }

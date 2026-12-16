@@ -1,8 +1,8 @@
 package com.example.dataplatform.loader.autoconfigure;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.events.Topology;
@@ -12,7 +12,7 @@ import com.example.dataplatform.loader.DeadLetterRecoverer;
 import com.example.dataplatform.loader.DocumentStore;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
 import com.example.dataplatform.loader.EntityLoader;
-import com.example.dataplatform.loader.EntityLoaderRegistry;
+import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.LoaderProperties;
 import com.example.dataplatform.loader.UnprocessableEventException;
 import org.slf4j.Logger;
@@ -20,7 +20,6 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
-import org.springframework.amqp.core.Declarable;
 import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Exchange;
 import org.springframework.amqp.core.ExchangeBuilder;
@@ -39,11 +38,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.rabbitmq.autoconfigure.RabbitListenerRetrySettingsCustomizer;
 import org.springframework.context.annotation.Bean;
-import org.springframework.core.io.ResourceLoader;
+import org.springframework.web.client.RestClient;
 
 /**
- * Wires a loader application: every {@link EntityLoader} bean gets a durable queue bound to
- * the system's exchange, a dead-letter queue, and an Elasticsearch index.
+ * Wires a loader application. A loader handles exactly one entity type of one internal
+ * system: it consumes the queue {@code dp.<system>.<entityType>} (declared together with its
+ * dead-letter queue) and writes to one Elasticsearch index alias.
  */
 @AutoConfiguration
 @ConditionalOnClass({ RabbitTemplate.class, ElasticsearchClient.class })
@@ -54,25 +54,44 @@ public class DataPlatformLoaderAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    EntityLoaderRegistry entityLoaderRegistry(LoaderProperties properties, ObjectProvider<EntityLoader<?>> loaders) {
-        EntityLoaderRegistry registry = new EntityLoaderRegistry(properties, loaders.orderedStream().toList());
-        if (registry.entityTypes().isEmpty()) {
-            log.warn("No EntityLoader beans found; this loader will not consume any events");
+    DocumentStore dataPlatformDocumentStore(ElasticsearchClient client) {
+        return new ElasticsearchDocumentStore(client);
+    }
+
+    /**
+     * Uses the application's {@link EntityLoader} bean if it has one, otherwise an
+     * {@link HttpJsonEntityLoader} for {@code dataplatform.loader.source-url}.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    ChangeEventProcessor changeEventProcessor(LoaderProperties properties, ObjectProvider<EntityLoader<?>> loaderBeans,
+            ObjectProvider<RestClient.Builder> restClientBuilder, JsonMapper jsonMapper, DocumentStore store) {
+        EntityLoader<?> loader = resolveLoader(properties, loaderBeans.orderedStream().toList(),
+                () -> new HttpJsonEntityLoader(restClientBuilder.getIfAvailable(RestClient::builder).build(),
+                        properties.sourceUrl(), jsonMapper));
+        log.info("Loading {} of system '{}' from queue {} into index {}", properties.entityType(),
+                properties.system(), properties.queueName(), properties.indexName());
+        return new ChangeEventProcessor(properties, loader, store);
+    }
+
+    static EntityLoader<?> resolveLoader(LoaderProperties properties, List<EntityLoader<?>> beans,
+            Supplier<EntityLoader<?>> httpLoader) {
+        if (beans.size() > 1) {
+            throw new IllegalStateException("A loader handles one entity type, but found " + beans.size()
+                    + " EntityLoader beans: " + beans.stream().map(b -> b.getClass().getName()).toList());
         }
-        return registry;
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    DocumentStore dataPlatformDocumentStore(ElasticsearchClient client, EntityLoaderRegistry registry,
-            ResourceLoader resourceLoader) {
-        return new ElasticsearchDocumentStore(client, registry, resourceLoader);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    ChangeEventProcessor changeEventProcessor(EntityLoaderRegistry registry, DocumentStore store) {
-        return new ChangeEventProcessor(registry, store);
+        if (beans.size() == 1 && properties.sourceUrl() != null) {
+            throw new IllegalStateException("Configure either 'dataplatform.loader.source-url' or an EntityLoader "
+                    + "bean, not both (found " + beans.get(0).getClass().getName() + ")");
+        }
+        if (beans.size() == 1) {
+            return beans.get(0);
+        }
+        if (properties.sourceUrl() == null) {
+            throw new IllegalStateException("Property 'dataplatform.loader.source-url' must be set (or provide an "
+                    + "EntityLoader bean) for entity type '" + properties.entityType() + "'");
+        }
+        return httpLoader.get();
     }
 
     @Bean
@@ -82,20 +101,17 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     /**
-     * Registers one listener container consuming the queues of all entity types. Container
-     * settings (concurrency, prefetch, retry) come from Spring Boot's
+     * Registers the listener container consuming the loader's queue. Container settings
+     * (concurrency, prefetch, retry) come from Spring Boot's
      * {@code rabbitListenerContainerFactory}.
      */
     @Bean
-    RabbitListenerConfigurer dataPlatformListenerConfigurer(EntityLoaderRegistry registry,
+    RabbitListenerConfigurer dataPlatformListenerConfigurer(LoaderProperties properties,
             ChangeEventMessageListener listener) {
         return registrar -> {
-            if (registry.entityTypes().isEmpty()) {
-                return;
-            }
             SimpleRabbitListenerEndpoint endpoint = new SimpleRabbitListenerEndpoint();
-            endpoint.setId("dataplatform-" + registry.system());
-            endpoint.setQueueNames(registry.entityTypes().stream().map(registry::queueName).toArray(String[]::new));
+            endpoint.setId("dataplatform-" + properties.system() + "-" + properties.entityType());
+            endpoint.setQueueNames(properties.queueName());
             endpoint.setMessageListener(listener);
             registrar.registerEndpoint(endpoint);
         };
@@ -107,8 +123,8 @@ public class DataPlatformLoaderAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    MessageRecoverer dataPlatformMessageRecoverer(RabbitTemplate rabbitTemplate, EntityLoaderRegistry registry) {
-        return new DeadLetterRecoverer(rabbitTemplate, registry.system());
+    MessageRecoverer dataPlatformMessageRecoverer(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
+        return new DeadLetterRecoverer(rabbitTemplate, properties.system());
     }
 
     /**
@@ -136,34 +152,36 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     /**
-     * Declares the topology described in {@link Topology}. Queues are quorum queues
-     * (replicated and durable) and dead-letter to {@code <queue>.dlq} once retries are
-     * exhausted. The broker-side delivery limit is a safety net that stops a failing message
-     * from being redelivered forever, even when no listener retry is configured.
+     * Declares the loader's part of the topology described in {@link Topology}: the system's
+     * exchanges (shared with the system's other loaders; declaring them again is a no-op), and
+     * the entity type's queue and dead-letter queue. Queues are quorum queues (replicated and
+     * durable) and dead-letter to {@code <queue>.dlq} once retries are exhausted. The
+     * broker-side delivery limit is a safety net that stops a failing message from being
+     * redelivered forever, even when no listener retry is configured.
      */
     @Bean
     @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", matchIfMissing = true)
-    Declarables dataPlatformTopology(EntityLoaderRegistry registry, LoaderProperties properties) {
-        String system = registry.system();
+    Declarables dataPlatformTopology(LoaderProperties properties) {
+        String system = properties.system();
+        String entityType = properties.entityType();
         Exchange exchange = ExchangeBuilder.topicExchange(Topology.exchange(system)).durable(true).build();
         Exchange deadLetterExchange = ExchangeBuilder.directExchange(Topology.deadLetterExchange(system))
                 .durable(true).build();
 
-        List<Declarable> declarables = new ArrayList<>(List.of(exchange, deadLetterExchange));
-        for (String entityType : registry.entityTypes()) {
-            String dlqName = Topology.deadLetterQueue(system, entityType);
-            Queue queue = QueueBuilder.durable(Topology.queue(system, entityType))
-                    .quorum()
-                    .deliveryLimit(properties.deliveryLimit())
-                    .deadLetterExchange(Topology.deadLetterExchange(system))
-                    .deadLetterRoutingKey(dlqName)
-                    .build();
-            Queue deadLetterQueue = QueueBuilder.durable(dlqName).quorum().build();
-            declarables.add(queue);
-            declarables.add(deadLetterQueue);
-            declarables.add(BindingBuilder.bind(queue).to(exchange).with(Topology.routingKey(entityType)).noargs());
-            declarables.add(BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange).with(dlqName).noargs());
-        }
-        return new Declarables(declarables);
+        String dlqName = Topology.deadLetterQueue(system, entityType);
+        Queue queue = QueueBuilder.durable(properties.queueName())
+                .quorum()
+                .deliveryLimit(properties.deliveryLimit())
+                .deadLetterExchange(Topology.deadLetterExchange(system))
+                .deadLetterRoutingKey(dlqName)
+                .build();
+        Queue deadLetterQueue = QueueBuilder.durable(dlqName).quorum().build();
+        return new Declarables(
+                exchange,
+                deadLetterExchange,
+                queue,
+                deadLetterQueue,
+                BindingBuilder.bind(queue).to(exchange).with(Topology.routingKey(entityType)).noargs(),
+                BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange).with(dlqName).noargs());
     }
 }

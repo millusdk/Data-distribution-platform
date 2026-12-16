@@ -25,14 +25,15 @@ spring:
   elasticsearch:
     uris: http://localhost:9200
 
+# This loader handles exactly one entity type: it consumes queue dp.example.product and
+# writes to index dp-example-product. Another entity type gets its own loader deployment.
 dataplatform:
   loader:
     system: example
-    # Optional overrides per entity type (these are the defaults):
-    # entities:
-    #   product:
-    #     index: dp-example-product
-    #     mapping: classpath:elasticsearch/product.json
+    entity-type: product
+    # GET returns the product as JSON (stored as is); 404 means it no longer exists
+    source-url: ${example.system.base-url}/api/products/{id}
+    # index: dp-example-product   # the default; the index is created by example-service
 
 example:
   system:

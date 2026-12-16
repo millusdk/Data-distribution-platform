@@ -1,24 +1,23 @@
 package com.example.dataplatform.loader;
 
 import java.util.Optional;
-import java.util.OptionalLong;
 
 /**
- * The one piece of code a loader application has to write per entity type: how to fetch the
- * current state of an entity from the internal system.
+ * Fetches the current state of an entity from its internal system.
  * <p>
- * Register implementations as Spring beans. The starter then declares the queue for the
- * entity type, consumes its change events and keeps the Elasticsearch index up to date.
+ * Most loaders need no code: configure {@code dataplatform.loader.source-url} and the starter
+ * uses an {@link HttpJsonEntityLoader}, which stores the JSON returned by the internal system
+ * as is. Provide an implementation as a Spring bean (instead of a {@code source-url}) only
+ * when fetching needs code, for example to combine several calls or to read from something
+ * other than an HTTP endpoint.
+ * <p>
+ * Whatever {@link #fetch} returns is stored: the internal system is the source of truth and
+ * always wins.
  *
- * @param <T> document type stored in Elasticsearch (serialized as JSON)
+ * @param <T> document type stored in Elasticsearch: {@link RawJson} is written unchanged, any
+ *            other type is serialized as JSON
  */
 public interface EntityLoader<T> {
-
-    /**
-     * Entity type this loader handles; must match {@code entityType} in the change events,
-     * e.g. {@code product}.
-     */
-    String entityType();
 
     /**
      * Fetches the current state of the entity from the internal system.
@@ -33,16 +32,5 @@ public interface EntityLoader<T> {
     /** Id of the document in Elasticsearch. Defaults to the entity id from the event. */
     default String documentId(String entityId, T document) {
         return entityId;
-    }
-
-    /**
-     * Monotonically increasing version of the entity in the internal system (for example a
-     * revision number or last-modified timestamp in millis), if available.
-     * <p>
-     * When present, documents are written with Elasticsearch external versioning, so an older
-     * state can never overwrite a newer one, even when events are processed concurrently.
-     */
-    default OptionalLong version(T document) {
-        return OptionalLong.empty();
     }
 }

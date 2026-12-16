@@ -3,63 +3,57 @@ package com.example.dataplatform.loader;
 import java.util.Optional;
 
 import com.example.dataplatform.events.ChangeEvent;
-import com.example.dataplatform.events.ChangeType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Applies a change event to the storage layer: fetches the current state of the entity
- * through its {@link EntityLoader} and stores or removes the document.
+ * through the {@link EntityLoader} and stores it in the loader's index, or removes the
+ * document when the entity no longer exists.
  * <p>
- * Because the current state is always fetched, processing the same event twice, or events
- * out of order, converges to the same result (eventual consistency).
+ * The internal system is the source of truth and always wins: every event, including a
+ * {@code DELETE}, fetches the current state, and what the fetch returns is written without
+ * comparing it to what is stored. The change type is only informational. Processing the same
+ * event twice, or events out of order, therefore converges to the internal system's state.
  */
 public class ChangeEventProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(ChangeEventProcessor.class);
 
-    private final EntityLoaderRegistry registry;
+    private final LoaderProperties properties;
+    private final EntityLoader<?> loader;
     private final DocumentStore store;
 
-    public ChangeEventProcessor(EntityLoaderRegistry registry, DocumentStore store) {
-        this.registry = registry;
+    public ChangeEventProcessor(LoaderProperties properties, EntityLoader<?> loader, DocumentStore store) {
+        this.properties = properties;
+        this.loader = loader;
         this.store = store;
     }
 
     public void process(ChangeEvent event) {
-        EntityLoader<?> loader = registry.find(event.entityType())
-                .orElseThrow(() -> new UnprocessableEventException(
-                        "No loader for entity type '" + event.entityType() + "' in system '"
-                                + registry.system() + "'"));
-        if (event.sourceSystem() != null && !registry.system().equals(event.sourceSystem())) {
+        if (!properties.entityType().equals(event.entityType())) {
+            throw new UnprocessableEventException("Event for entity type '" + event.entityType()
+                    + "' on the queue of entity type '" + properties.entityType() + "'");
+        }
+        if (event.sourceSystem() != null && !properties.system().equals(event.sourceSystem())) {
             log.warn("Event {} is from system '{}' but this loader serves '{}'",
-                    event.eventId(), event.sourceSystem(), registry.system());
+                    event.eventId(), event.sourceSystem(), properties.system());
         }
-
-        String index = registry.indexName(event.entityType());
-        store.ensureIndex(event.entityType());
-
-        if (event.changeType() == ChangeType.DELETE) {
-            store.delete(index, event.entityId());
-            log.info("Deleted {} {} (event {})", event.entityType(), event.entityId(), event.eventId());
-        }
-        else {
-            upsert(loader, index, event);
-        }
+        sync(loader, event);
     }
 
-    private <T> void upsert(EntityLoader<T> loader, String index, ChangeEvent event) {
+    private <T> void sync(EntityLoader<T> loader, ChangeEvent event) {
+        String index = properties.indexName();
         Optional<T> document = loader.fetch(event.entityId());
         if (document.isEmpty()) {
-            // The entity no longer exists in the internal system
             store.delete(index, event.entityId());
-            log.info("{} {} no longer exists; removed (event {})",
-                    event.entityType(), event.entityId(), event.eventId());
+            log.info("Removed {} {}: it no longer exists (event {}, {})",
+                    event.entityType(), event.entityId(), event.eventId(), event.changeType());
             return;
         }
         T doc = document.get();
-        boolean written = store.upsert(index, loader.documentId(event.entityId(), doc), doc, loader.version(doc));
-        log.info("{} {} {} (event {})", written ? "Stored" : "Skipped stale",
-                event.entityType(), event.entityId(), event.eventId());
+        store.upsert(index, loader.documentId(event.entityId(), doc), doc);
+        log.info("Stored {} {} (event {}, {})",
+                event.entityType(), event.entityId(), event.eventId(), event.changeType());
     }
 }

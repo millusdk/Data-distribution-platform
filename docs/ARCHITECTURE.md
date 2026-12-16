@@ -17,9 +17,10 @@ through GraphQL.
 
 1. The internal system publishes a *thin* `ChangeEvent` (entity type, entity id, change type,
    metadata) to its exchange.
-2. The system's loader consumes the event from the queue for that entity type.
-3. The loader fetches the **current** state from the internal system's API.
-4. The loader writes the document to the entity type's index, or deletes it.
+2. The loader for that entity type consumes the event from the entity type's queue.
+3. The loader fetches the **current** state from the internal system's API, as JSON.
+4. The loader writes that JSON unchanged to the entity type's index, or deletes the document if
+   the entity no longer exists. The loader never interprets the data.
 5. The system's GraphQL service reads from the index (alias).
 6. Clients only ever talk to the service. They never reach the internal system or the broker.
 
@@ -32,8 +33,8 @@ Each logical internal system (`<sys>`) gets its own:
 | Topic exchange | `dp.<sys>.changes` (routing key = entity type) | declared by publisher and loader |
 | Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | loader starter |
 | Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | loader starter |
-| Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | loader starter |
-| Loader application | e.g. `example-loader` | system team |
+| Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | service starter (created from the service's index definition) |
+| Loader application per entity type | e.g. `example-loader` (products) | system team |
 | GraphQL service application | e.g. `example-service` | system team |
 
 The naming lives in `Topology` (module `dataplatform-events`), so publishers and loaders always
@@ -44,22 +45,33 @@ agree on it.
 | Module | Kind | Contents |
 |---|---|---|
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent`, `ChangeType` and `Topology` naming conventions. The contract for publishers. |
-| `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | `EntityLoader<T>` SPI, RabbitMQ topology and listener, retries and dead-lettering, index creation from a mapping file, versioned writes |
-| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | `DocumentRepository<T>` (get, multi-get, paged search), shared GraphQL types (`PageInfo`), error mapping, query depth limit |
+| `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
+| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Index creation and mapping updates (`IndexInitializer`), `DocumentRepository<T>` (get, multi-get, paged search), shared GraphQL types (`PageInfo`), error mapping, query depth limit |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
-| `examples/example-loader` | app | `ProductLoader`: the only code a system team writes for a loader |
+| `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
 | `examples/example-service` | app | GraphQL schema and controller for products |
 | `build-logic` | Gradle included build | Convention plugins: `dataplatform.java-conventions`, `dataplatform.spring-library`, `dataplatform.spring-boot-application` |
 
 ## Consistency model
 
-- **Thin events, fetch on processing.** The loader stores what the source holds *now*, not what
-  the event said. Duplicate, replayed or out-of-order events all converge to the same state.
-- **External versioning.** If `EntityLoader.version()` returns a monotonically increasing version,
-  writes use Elasticsearch `version_type=external_gte`. A slow consumer can then never overwrite
-  newer data with older data. A stale write is detected (HTTP 409) and skipped.
-- **Deletes.** These come either from an explicit `DELETE` event or from an `UPSERT` whose fetch
-  finds nothing.
+- **The source always wins.** Every event, `DELETE` included, makes the loader fetch the current
+  state, and whatever the fetch returns is written unconditionally. There are no version checks,
+  so the loader never reads a field of the data. The change type in the event is informational
+  only. Duplicate, replayed or out-of-order events all converge to the source's state. A `DELETE`
+  event for an entity that was recreated in the meantime stores the recreated entity.
+- **Deletes.** A fetch answered with `404` or `410` removes the document.
+- **Accepted risk: overlapping events for the same entity.** Events are processed in parallel,
+  with no coordination per entity. If the same entity changes twice in quick succession and the
+  fetch-and-write for the first change spans the whole fetch-and-write for the second, the older
+  state can be written last. It then stays until the entity's next change or a resync. Changes
+  to the same entity at nearly the same moment are extremely rare in the source systems, so this
+  is accepted. If that changes for a system, process its events for the same entity one at a time:
+  for example, use a lock per entity within the loader and a single active consumer per queue.
+- **Documents that don't fit the mapping** (for example, a new field under `dynamic: strict`) are
+  rejected by Elasticsearch with a 400. They go straight to the DLQ: update the service's index
+  definition, then replay them.
+- **Missing index.** Writes require the index alias to exist, so a loader that runs before its
+  service never creates an index with a guessed mapping. The write fails and is retried.
 - **Failures.** Transient errors (source or Elasticsearch down) are retried with exponential
   backoff (`spring.rabbitmq.listener.simple.retry.*`). After the retries, the message goes to the
   DLQ. Malformed events and unknown entity types go to the DLQ immediately. Each dead-lettered
@@ -72,12 +84,26 @@ agree on it.
 ## Decisions and trade-offs
 
 - **The Elasticsearch Java client is used directly (no Spring Data Elasticsearch).** This gives
-  explicit control over versioning, aliases and index definitions. It is also one less mapping
-  layer.
+  explicit control over aliases and index definitions, and lets the loader pass JSON bytes
+  through without parsing them into objects. It is also one less mapping layer.
 - **Index alias plus a physical index.** This allows a zero-downtime reindex later: create `-000002`
   with a new mapping, backfill, then switch the alias.
-- **Mapping files are owned by the loader** (`src/main/resources/elasticsearch/<entityType>.json`).
-  The loader is the writer, so it owns the schema. `dynamic: strict` catches drift early.
+- **One loader per entity type.** Each loader consumes exactly one queue and writes to exactly
+  one index, which keeps its responsibility clear. Entity types can be deployed, scaled and
+  monitored independently, and a failing source endpoint or a growing DLQ affects only its own
+  type. The cost is more deployments per system. Since loaders are configuration only, these can
+  all be the same image with different settings.
+- **The loader doesn't know the data's structure; the service owns the index.** Only the internal
+  system (which produces the data) and the service (whose GraphQL schema and queries depend on
+  it) need to know the model. The service keeps the index definition next to its schema
+  (`src/main/resources/elasticsearch/<entityType>.json`, registered in
+  `dataplatform.service.indexes`). On startup it creates the index, or applies additive mapping
+  changes to an existing one. `dynamic: strict` makes schema drift in the source visible as
+  dead-lettered messages instead of silently guessed field types.
+- **The source endpoint is the distribution contract.** The loader can't filter or reshape the
+  data, so the internal system's endpoint must return only what may leave the system. GraphQL
+  only exposes the fields declared in the schema. Even so, anything returned is stored in the
+  platform.
 - **Messages are parsed with Jackson directly** (no `__TypeId__` header needed), so publishers can be
   written in any language.
 - **The RabbitMQ starter is `spring-boot-starter-rabbitmq`** (`spring-rabbit`, AMQP 0.9.1). Since
@@ -97,8 +123,9 @@ agree on it.
 3. **Resync and reindex tooling.** Add a loader admin endpoint, or a scheduled job, to resync one
    id or a full entity type, and alias switching for mapping changes.
 4. **DLQ handling.** Add alerts on DLQ depth and a shovel or endpoint to replay dead letters.
-5. **Observability.** Add Micrometer counters (processed, skipped stale, failed) and timers per
-   entity type, plus tracing from event to index.
+5. **Observability.** Add Micrometer counters (processed, removed, failed) and timers per
+   entity type, plus tracing from event to index. Log listener retries, which are currently
+   silent until a message is dead-lettered.
 6. **Cursor pagination.** Use `search_after` for deep paging past Elasticsearch's 10,000-result
    window.
 7. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.

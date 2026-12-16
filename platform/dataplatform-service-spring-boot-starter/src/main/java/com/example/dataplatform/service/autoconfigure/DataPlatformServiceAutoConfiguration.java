@@ -3,6 +3,7 @@ package com.example.dataplatform.service.autoconfigure;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.service.DataPlatformExceptionResolver;
 import com.example.dataplatform.service.DocumentRepositoryFactory;
+import com.example.dataplatform.service.IndexInitializer;
 import com.example.dataplatform.service.QueryDepthInstrumentation;
 import com.example.dataplatform.service.ServiceProperties;
 import graphql.analysis.MaxQueryDepthInstrumentation;
@@ -14,6 +15,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.graphql.autoconfigure.GraphQlSourceBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.ResourceLoader;
 import org.springframework.graphql.ExecutionGraphQlService;
 
 /**
@@ -32,6 +34,13 @@ public class DataPlatformServiceAutoConfiguration {
     @ConditionalOnMissingBean
     DocumentRepositoryFactory documentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties) {
         return new DocumentRepositoryFactory(client, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    IndexInitializer dataPlatformIndexInitializer(ElasticsearchClient client, ResourceLoader resourceLoader,
+            ServiceProperties properties) {
+        return new IndexInitializer(client, resourceLoader, properties.indexes());
     }
 
     @Bean

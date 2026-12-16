@@ -9,5 +9,7 @@ dependencies {
     api libs.spring.boot.starter.rabbitmq
     api libs.spring.boot.starter.elasticsearch
     api libs.spring.boot.starter.jackson
+    // Fetches entities from the internal systems (HttpJsonEntityLoader)
+    api libs.spring.boot.starter.restclient
     api libs.spring.boot.starter.actuator
 }

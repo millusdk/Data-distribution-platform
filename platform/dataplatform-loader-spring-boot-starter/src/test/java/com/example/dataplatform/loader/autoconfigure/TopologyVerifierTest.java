@@ -25,12 +25,12 @@ class TopologyVerifierTest {
 
     private final RabbitOperations rabbit = mock(RabbitOperations.class);
     private final TopologyVerifier verifier = new TopologyVerifier(rabbit,
-            new LoaderProperties("example", "product", null, null, false, null, null, null, null));
+            new LoaderProperties("example", "product", null, null, false, null, null, null, null, false));
 
     @Test
     void existingQueuesPass() {
         assertThatCode(verifier::afterSingletonsInstantiated).doesNotThrowAnyException();
-        verify(rabbit, times(2)).execute(any(ChannelCallback.class));
+        verify(rabbit, times(4)).execute(any(ChannelCallback.class));
     }
 
     @Test
@@ -44,6 +44,23 @@ class TopologyVerifierTest {
                 .withMessageContaining("Queue dp.example.product does not exist")
                 .withMessageContaining("bootstrap")
                 .withMessageContaining("declare-topology=true");
+    }
+
+    @Test
+    void queueWithOtherArgumentsStopsTheStartup() {
+        ShutdownSignalException inequivalent = new ShutdownSignalException(false, false,
+                new AMQImpl.Channel.Close(406, "PRECONDITION_FAILED - inequivalent arg 'x-delayed-retry-min' for queue "
+                        + "'dp.example.product' in vhost '/': received the value '60000' of type 'long' but current is "
+                        + "the value '1000' of type 'long'", 50, 10),
+                null);
+        when(rabbit.execute(any(ChannelCallback.class)))
+                .thenReturn(null)
+                .thenThrow(new AmqpIOException(new IOException(inequivalent)));
+
+        assertThatIllegalStateException().isThrownBy(verifier::afterSingletonsInstantiated)
+                .withMessageContaining("Queue dp.example.product was created with other arguments")
+                .withMessageContaining("inequivalent arg 'x-delayed-retry-min'")
+                .withMessageContaining("x-delayed-retry-min=60000");
     }
 
     @Test

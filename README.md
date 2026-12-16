@@ -173,17 +173,45 @@ The queue's arguments must match the loader's `dataplatform.loader.retry.*` sett
 | `x-delayed-retry-max` | `max-delay` in milliseconds |
 | `x-dead-letter-exchange` | `dp.<sys>.dlx` |
 | `x-dead-letter-routing-key` | `dp.<sys>.<type>.dlq` |
+| `x-single-active-consumer` | `true`, only for a loader with `sequential: true` (see [Processing events one at a time](#processing-events-one-at-a-time)) |
 
 RabbitMQ only applies queue arguments when it creates a queue, so changing them later means
 recreating the queue. The example loader has a test (`RabbitTopologyDefinitionsTest`) that
-compares `topology.json` with its configuration; a loader of your own can copy it.
+compares `topology.json` with its configuration at build time; a loader of your own can copy it.
 
 **Loaders don't create the topology.** At startup, a loader checks that its queue and
-dead-letter queue exist, and stops with an error naming the missing queue if they don't.
-Internal systems don't declare anything either: they publish to `dp.<sys>.changes`. For local
-development against a broker without the bootstrap, set
-`dataplatform.loader.declare-topology=true`, and the loader declares its part of the
-topology as described above.
+dead-letter queue exist and have exactly the arguments above, and stops with an error naming
+the queue and the argument that differs if not. Internal systems don't declare anything
+either: they publish to `dp.<sys>.changes`. For local development against a broker without the
+bootstrap, set `dataplatform.loader.declare-topology=true`, and the loader declares its part of
+the topology as described above.
+
+### Processing events one at a time
+
+By default a loader processes events concurrently (`spring.rabbitmq.listener.simple.*`), and
+for each event it fetches the entity's current state. If two events for the same entity are
+processed at the same moment, the one that fetched first can write last. The cache then keeps
+an older state, or a deleted entity reappears, until the entity changes again or is refreshed.
+That is rare, and acceptable for most sources.
+
+For a source whose data must always be correct, turn concurrency off:
+
+```yaml
+dataplatform:
+  loader:
+    sequential: true
+```
+
+- The loader consumes with exactly one thread, whatever the listener's concurrency says.
+- The queue must have a single active consumer (`x-single-active-consumer: true` in the broker
+  bootstrap). Then only one consumer gets events across all replicas of the loader; the other
+  replicas wait as standbys, and one takes over when the active one stops. The loader checks the
+  argument at startup and refuses to start without it.
+- Events are processed strictly one after another, so the last write is always the latest
+  state. Throughput is that of a single consumer.
+
+RabbitMQ's exclusive consumers would need no queue argument, but quorum queues don't enforce
+them.
 
 ### Authenticating to the source system
 
@@ -389,6 +417,7 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.loader.auth.oauth2.client-id` | | The loader's client id |
 | `dataplatform.loader.auth.oauth2.ssl-bundle` | | SSL bundle (`spring.ssl.bundle.*`) with the client certificate for the token endpoint |
 | `dataplatform.loader.auth.oauth2.scopes` | (none) | Scopes to request |
+| `dataplatform.loader.sequential` | `false` | Process events strictly one at a time, across replicas too; needs a single active consumer on the queue (see [Processing events one at a time](#processing-events-one-at-a-time)) |
 | `dataplatform.loader.schema` | (none) | JSON Schema every fetched document must match; others are dead-lettered (see [Validating documents](#validating-documents-against-a-json-schema)) |
 | `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
 | `dataplatform.service.default-page-size` | `20` | Default page size |

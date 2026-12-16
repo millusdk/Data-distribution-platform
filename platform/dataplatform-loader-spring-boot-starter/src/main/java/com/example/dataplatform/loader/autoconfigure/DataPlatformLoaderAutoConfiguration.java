@@ -29,7 +29,6 @@ import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.Exchange;
 import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
-import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.rabbit.annotation.RabbitListenerConfigurer;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerEndpoint;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -198,6 +197,9 @@ public class DataPlatformLoaderAutoConfiguration {
      * messages itself, so it can retry them through the broker (see
      * {@link LoaderProperties.Retry}). Spring's in-process listener retry would retry on top of
      * that, so it must stay disabled.
+     * <p>
+     * With {@code dataplatform.loader.sequential=true}, the container has exactly one consumer,
+     * whatever the concurrency settings say.
      */
     @Bean
     RabbitListenerConfigurer dataPlatformListenerConfigurer(LoaderProperties properties,
@@ -212,6 +214,11 @@ public class DataPlatformLoaderAutoConfiguration {
             endpoint.setQueueNames(properties.queueName());
             endpoint.setAckMode(AcknowledgeMode.MANUAL);
             endpoint.setMessageListener(listener);
+            if (properties.sequential()) {
+                // One consumer thread; the queue's single active consumer keeps other replicas
+                // of this loader on standby (see LoaderQueues)
+                endpoint.setConcurrency("1-1");
+            }
             registrar.registerEndpoint(endpoint);
         };
     }
@@ -227,15 +234,7 @@ public class DataPlatformLoaderAutoConfiguration {
     /**
      * Declares the loader's part of the topology described in {@link Topology}: the system's
      * exchanges (shared with the system's other loaders; declaring them again is a no-op), and
-     * the entity type's queue and dead-letter queue. Queues are quorum queues (replicated and
-     * durable).
-     * <p>
-     * The entity type's queue uses delayed retry (RabbitMQ 4.3): a message the loader rejects
-     * after its n-th failed attempt is held for {@code min(n × base-delay, max-delay)} before
-     * it is delivered again. The delivery limit dead-letters a message to {@code <queue>.dlq}
-     * once it has failed more than {@code max-retries} times. Normally the loader dead-letters
-     * the message itself on the last attempt, so it can add the reason; the limit covers a
-     * loader that stops without answering.
+     * the entity type's queue and dead-letter queue, as described in {@link LoaderQueues}.
      * <p>
      * Only with {@code declare-topology=true}, for local development: normally the broker's
      * bootstrap creates exactly this topology, and {@link TopologyVerifier} checks it.
@@ -250,17 +249,8 @@ public class DataPlatformLoaderAutoConfiguration {
                 .durable(true).build();
 
         String dlqName = Topology.deadLetterQueue(system, entityType);
-        LoaderProperties.Retry retry = properties.retry();
-        Queue queue = QueueBuilder.durable(properties.queueName())
-                .quorum()
-                .deliveryLimit(retry.maxRetries())
-                .withArgument("x-delayed-retry-type", "failed")
-                .withArgument("x-delayed-retry-min", retry.baseDelay().toMillis())
-                .withArgument("x-delayed-retry-max", retry.maxDelay().toMillis())
-                .deadLetterExchange(Topology.deadLetterExchange(system))
-                .deadLetterRoutingKey(dlqName)
-                .build();
-        Queue deadLetterQueue = QueueBuilder.durable(dlqName).quorum().build();
+        Queue queue = LoaderQueues.entityQueue(properties);
+        Queue deadLetterQueue = LoaderQueues.deadLetterQueue(properties);
         return new Declarables(
                 exchange,
                 deadLetterExchange,

@@ -64,13 +64,20 @@ agree on it.
   for upserts and deletes alike. A delete therefore removes exactly the document an earlier
   upsert wrote, and services look documents up by the same id. The id is never taken from the
   document's content. If a source's ids need normalizing, the publisher does that in the event.
-- **Accepted risk: overlapping events for the same entity.** Events are processed in parallel,
-  with no coordination per entity. If the same entity changes twice in quick succession and the
-  fetch-and-write for the first change spans the whole fetch-and-write for the second, the older
-  state can be written last. It then stays until the entity's next change or a resync. Changes
-  to the same entity at nearly the same moment are extremely rare in the source systems, so this
-  is accepted. If that changes for a system, process its events for the same entity one at a time:
-  for example, use a lock per entity within the loader and a single active consumer per queue.
+- **Overlapping events for the same entity: accepted by default, excluded on request.** Events
+  are processed in parallel, with no coordination per entity. If the same entity changes twice
+  in quick succession and the fetch-and-write for the first change spans the whole
+  fetch-and-write for the second, the older state can be written last; for a delete, the entity
+  reappears. It then stays until the entity's next change or a refresh. With several consumers
+  and a prefetch, a batch job that updates the same entity twice can hit this, but it stays rare.
+  By default it is accepted, and an admin fixes the occasional case by refreshing the entity.
+  For sources whose data must always be correct, a loader can be made sequential
+  (`sequential: true`): one consumer thread, and a single active consumer on the queue, so only
+  one replica consumes and the others are standbys. Since every event fetches the current state,
+  strictly sequential processing makes the last write the latest state, without any version in
+  the data. Exclusive consumers would have kept this purely in the loader, but quorum queues
+  accept and ignore them. A version guard (`version_type=external_gte`) was considered too: it
+  needs a version from every source and doesn't cover deletes.
 - **Documents that don't fit the mapping** (for example, a new field under `dynamic: strict`, or a
   value of the wrong type) go straight to the DLQ: update the service's index definition (or fix
   the data in the source), then replay them. The loader recognizes them by Elasticsearch's error
@@ -115,11 +122,13 @@ agree on it.
   infrastructure is set up, before loaders and internal systems are deployed. Previously the
   loader declared its queue at startup, and RabbitMQ silently dropped every event published
   before that: on a first deployment, for a new entity type, or after a queue was recreated.
-  With the topology in place first, that window doesn't exist. Loaders only check, with a
-  passive declare, that their queues exist, and fail at startup if they don't, rather than
-  creating a queue with arguments nobody reviewed. Internal systems declare nothing. The cost
-  is that queue arguments live in two places, the definitions and the loader's retry settings;
-  a test in the example compares them. Declaring from the loader is still available for local
+  With the topology in place first, that window doesn't exist. Loaders only check that their
+  queues exist (a passive declare) and have the arguments their configuration needs (a declare
+  with those arguments, which RabbitMQ refuses when any of them differs), and fail at startup
+  otherwise, rather than creating a queue nobody reviewed. Internal systems declare nothing.
+  Queue arguments do live in two places, the definitions and the loader's retry and
+  `sequential` settings, but a mismatch stops the loader instead of going unnoticed; a test in
+  the example also compares them at build time. Declaring from the loader is still available for local
   development (`declare-topology=true`). Considered instead: an alternate exchange to collect
   unroutable events, and publisher confirms with `mandatory` (roadmap item 2, still useful for
   broker outages, but not needed for ordering).

@@ -59,6 +59,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                        e.g. {@code classpath:schemas/product.schema.json}; a document that
  *                        doesn't match is dead-lettered instead of stored, see
  *                        {@link JsonSchemaDocumentValidator}
+ * @param sequential      process events strictly one at a time, also across replicas of this
+ *                        loader: one consumer thread, on a queue with a single active consumer
+ *                        ({@code x-single-active-consumer}, set by the broker bootstrap and
+ *                        checked at startup), so further replicas wait as standbys. Off by
+ *                        default: events are processed concurrently, and two
+ *                        events for the same entity processed at the same moment can, rarely,
+ *                        store an older state. Turn it on for sources whose data must always
+ *                        be correct; it overrides the listener's concurrency settings.
  */
 @ConfigurationProperties("dataplatform.loader")
 public record LoaderProperties(
@@ -70,7 +78,8 @@ public record LoaderProperties(
         @DefaultValue Retry retry,
         @DefaultValue Http http,
         @DefaultValue Auth auth,
-        String schema) {
+        String schema,
+        @DefaultValue("false") boolean sequential) {
 
     public LoaderProperties {
         if (system == null || system.isBlank()) {

@@ -1,0 +1,13 @@
+// Shared functionality for loaders: consumes change events from RabbitMQ,
+// fetches the current state from the internal system and writes it to Elasticsearch.
+plugins {
+    id 'dataplatform.spring-library'
+}
+
+dependencies {
+    api project(':platform:dataplatform-events')
+    api libs.spring.boot.starter.rabbitmq
+    api libs.spring.boot.starter.elasticsearch
+    api libs.spring.boot.starter.jackson
+    api libs.spring.boot.starter.actuator
+}

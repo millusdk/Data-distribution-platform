@@ -1,0 +1,10 @@
+// GraphQL service exposing the example system's products from the storage layer.
+plugins {
+    id 'dataplatform.spring-boot-application'
+}
+
+dependencies {
+    implementation project(':platform:dataplatform-service-spring-boot-starter')
+
+    testImplementation libs.spring.boot.starter.graphql.test
+}

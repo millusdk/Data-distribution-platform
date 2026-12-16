@@ -1,0 +1,26 @@
+pluginManagement {
+    includeBuild 'build-logic'
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'data-distribution-platform'
+
+dependencyResolutionManagement {
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories {
+        mavenCentral()
+    }
+}
+
+// Shared platform modules
+include 'platform:dataplatform-events'
+include 'platform:dataplatform-loader-spring-boot-starter'
+include 'platform:dataplatform-service-spring-boot-starter'
+
+// Example setup: one internal system with its own loader and GraphQL service
+include 'examples:example-internal-system'
+include 'examples:example-loader'
+include 'examples:example-service'

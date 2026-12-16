@@ -1,0 +1,45 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: example-loader
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+    listener:
+      simple:
+        concurrency: 1
+        max-concurrency: 4
+        prefetch: 10
+        # Rejected messages go to the dead-letter queue instead of being requeued
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-retries: 4        # 5 attempts in total
+          initial-interval: 1s
+          multiplier: 2
+          max-interval: 30s
+  elasticsearch:
+    uris: http://localhost:9200
+
+dataplatform:
+  loader:
+    system: example
+    # Optional overrides per entity type (these are the defaults):
+    # entities:
+    #   product:
+    #     index: dp-example-product
+    #     mapping: classpath:elasticsearch/product.json
+
+example:
+  system:
+    base-url: http://localhost:8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

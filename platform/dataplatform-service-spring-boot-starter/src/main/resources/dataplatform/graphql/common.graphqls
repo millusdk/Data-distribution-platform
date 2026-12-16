@@ -1,0 +1,16 @@
+# Types shared by all data platform GraphQL services.
+# Added to every service's schema by the dataplatform-service starter.
+
+"Paging information for a page of results."
+type PageInfo {
+    "Zero-based page number."
+    page: Int!
+    "Requested page size."
+    size: Int!
+    "Total number of matching elements."
+    totalElements: Int!
+    "Total number of pages."
+    totalPages: Int!
+    "Whether a next page exists."
+    hasNext: Boolean!
+}

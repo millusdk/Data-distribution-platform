@@ -1,0 +1,22 @@
+// Common Java settings for every module in the platform.
+plugins {
+    id 'java'
+}
+
+group = 'com.example.dataplatform'
+version = '0.1.0-SNAPSHOT'
+
+java {
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.encoding = 'UTF-8'
+    // Spring relies on parameter names (e.g. @Argument in GraphQL controllers)
+    options.compilerArgs.add('-parameters')
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}

@@ -1,0 +1,13 @@
+// Stand-in for an internal system: owns product data, exposes it over REST and publishes
+// change events to RabbitMQ.
+plugins {
+    id 'dataplatform.spring-boot-application'
+}
+
+dependencies {
+    implementation project(':platform:dataplatform-events')
+    implementation libs.spring.boot.starter.webmvc
+    implementation libs.spring.boot.starter.rabbitmq
+    implementation libs.spring.boot.starter.jackson
+    implementation libs.spring.boot.starter.actuator
+}

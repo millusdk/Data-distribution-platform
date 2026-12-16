@@ -1,0 +1,60 @@
+package com.example.dataplatform.events;
+
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/**
+ * Naming conventions for the RabbitMQ topology, shared by publishers and loaders so both
+ * sides agree on where events go.
+ *
+ * <pre>
+ *   exchange (topic)  dp.&lt;system&gt;.changes          routing key = &lt;entityType&gt;
+ *     └─ queue        dp.&lt;system&gt;.&lt;entityType&gt;     consumed by the system's loader
+ *   dead letters      dp.&lt;system&gt;.dlx (direct)
+ *     └─ queue        dp.&lt;system&gt;.&lt;entityType&gt;.dlq
+ * </pre>
+ */
+public final class Topology {
+
+    private static final Pattern VALID_NAME = Pattern.compile("[a-z0-9][a-z0-9_-]*");
+
+    private Topology() {
+    }
+
+    public static String exchange(String system) {
+        return "dp." + name(system) + ".changes";
+    }
+
+    public static String routingKey(String entityType) {
+        return name(entityType);
+    }
+
+    public static String queue(String system, String entityType) {
+        return "dp." + name(system) + "." + name(entityType);
+    }
+
+    public static String deadLetterExchange(String system) {
+        return "dp." + name(system) + ".dlx";
+    }
+
+    public static String deadLetterQueue(String system, String entityType) {
+        return queue(system, entityType) + ".dlq";
+    }
+
+    /** Default Elasticsearch index (alias) name for an entity type. */
+    public static String index(String system, String entityType) {
+        return "dp-" + name(system) + "-" + name(entityType);
+    }
+
+    private static String name(String value) {
+        if (value == null) {
+            throw new IllegalArgumentException("Name must not be null");
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        if (!VALID_NAME.matcher(normalized).matches()) {
+            throw new IllegalArgumentException(
+                    "Invalid name '" + value + "': use lowercase letters, digits, '-' and '_'");
+        }
+        return normalized;
+    }
+}

@@ -1,0 +1,8 @@
+// Convention plugins written as precompiled Groovy script plugins (src/main/groovy/*.gradle)
+plugins {
+    id 'groovy-gradle-plugin'
+}
+
+dependencies {
+    implementation libs.spring.boot.gradle.plugin
+}

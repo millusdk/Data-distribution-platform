@@ -1,0 +1,19 @@
+// Convention for shared libraries and Spring Boot starters.
+// Versions come from the Spring Boot BOM, so consumers get a consistent dependency set.
+plugins {
+    id 'dataplatform.java-conventions'
+    id 'java-library'
+}
+
+def libs = extensions.getByType(VersionCatalogsExtension).named('libs')
+def springBootBom = dependencies.platform(
+        "org.springframework.boot:spring-boot-dependencies:${libs.findVersion('spring-boot').get().requiredVersion}")
+
+dependencies {
+    api springBootBom
+    annotationProcessor springBootBom
+    annotationProcessor libs.findLibrary('spring-boot-configuration-processor').get()
+
+    testImplementation libs.findLibrary('spring-boot-starter-test').get()
+    testRuntimeOnly libs.findLibrary('junit-platform-launcher').get()
+}

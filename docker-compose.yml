@@ -1,0 +1,88 @@
+# Shared local environment for the data distribution platform.
+#
+#   docker compose up -d                       # RabbitMQ + Elasticsearch only (run apps from your IDE)
+#   docker compose --profile examples up -d --build   # also build and run the example apps
+#
+name: data-distribution-platform
+
+services:
+  rabbitmq:
+    image: rabbitmq:4.2-management
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI (guest/guest)
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false   # local development only
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "9200:9200"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # --- Example applications (profile "examples") ---
+
+  example-internal-system:
+    profiles: ["examples"]
+    build:
+      context: .
+      args:
+        MODULE: examples/example-internal-system
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+    ports:
+      - "8081:8081"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  example-loader:
+    profiles: ["examples"]
+    build:
+      context: .
+      args:
+        MODULE: examples/example-loader
+    environment:
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+      EXAMPLE_SYSTEM_BASE_URL: http://example-internal-system:8081
+    ports:
+      - "8082:8082"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+
+  example-service:
+    profiles: ["examples"]
+    build:
+      context: .
+      args:
+        MODULE: examples/example-service
+    environment:
+      SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+    ports:
+      - "8080:8080"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+volumes:
+  rabbitmq-data:
+  elasticsearch-data:

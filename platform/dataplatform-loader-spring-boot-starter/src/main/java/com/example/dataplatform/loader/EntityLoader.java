@@ -16,8 +16,8 @@ import java.util.Optional;
  * upsert and a later delete of the same entity always address the same document, and services
  * can look documents up by that id.
  *
- * @param <T> document type stored in Elasticsearch: {@link RawJson} is written unchanged, any
- *            other type is serialized as JSON
+ * @param <T> document type stored in Elasticsearch: a Jackson {@code ObjectNode} is stored as
+ *            it is, any other type is converted to JSON first and must become a JSON object
  */
 public interface EntityLoader<T> {
 

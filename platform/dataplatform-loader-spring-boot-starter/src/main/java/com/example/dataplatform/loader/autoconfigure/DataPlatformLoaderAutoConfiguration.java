@@ -105,7 +105,7 @@ public class DataPlatformLoaderAutoConfiguration {
         log.info("Loading {} of system '{}' from queue {} into index {} ({} retries, {} to {} apart)",
                 properties.entityType(), properties.system(), properties.queueName(), properties.indexName(),
                 retry.maxRetries(), retry.baseDelay(), retry.maxDelay());
-        return new ChangeEventProcessor(properties, loader, store, validator);
+        return new ChangeEventProcessor(properties, loader, store, validator, jsonMapper);
     }
 
     /**

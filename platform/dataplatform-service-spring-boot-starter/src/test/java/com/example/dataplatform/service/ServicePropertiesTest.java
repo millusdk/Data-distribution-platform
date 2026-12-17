@@ -1,41 +1,42 @@
 package com.example.dataplatform.service;
 
+import static com.example.dataplatform.service.TestProperties.rejection;
+import static com.example.dataplatform.service.TestProperties.service;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 import java.time.Duration;
-import java.util.Map;
 
 import org.junit.jupiter.api.Test;
-
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 class ServicePropertiesTest {
 
     @Test
-    void defaultsMatchTheBoundDefaults() {
-        ServiceProperties bound = new Binder(new MapConfigurationPropertySource(Map.of()))
-                .bindOrCreate("dataplatform.service", ServiceProperties.class);
+    void defaults() {
+        ServiceProperties properties = service();
 
-        assertThat(bound).isEqualTo(ServiceProperties.defaults());
-        assertThat(bound.maxQueryCost()).isEqualTo(5000);
-        assertThat(bound.maxRootFields()).isEqualTo(10);
-        assertThat(bound.maxInputLength()).isEqualTo(256);
-        assertThat(bound.minPrefixLength()).isEqualTo(2);
-        assertThat(bound.searchTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(properties.defaultPageSize()).isEqualTo(20);
+        assertThat(properties.maxPageSize()).isEqualTo(100);
+        assertThat(properties.maxQueryCost()).isEqualTo(5000);
+        assertThat(properties.maxRootFields()).isEqualTo(10);
+        assertThat(properties.maxInputLength()).isEqualTo(256);
+        assertThat(properties.minPrefixLength()).isEqualTo(2);
+        assertThat(properties.searchTimeout()).isEqualTo(Duration.ofSeconds(5));
+        assertThat(properties.tieBreakerField()).isEqualTo("id");
+        assertThat(properties.indexes()).isEmpty();
     }
 
     @Test
     void invalidLimitsAreRejected() {
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new ServiceProperties(20, 100, 10, 0, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, Duration.ofMinutes(2), null))
-                .withMessageContaining("max-query-cost");
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new ServiceProperties(200, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, Duration.ofMinutes(2), null))
-                .withMessageContaining("default-page-size");
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ZERO, "id", Duration.ofMinutes(1), 10_000, Duration.ofMinutes(2), null))
-                .withMessageContaining("search-timeout");
+        assertThat(rejection("max-query-cost", "0")).contains("maxQueryCost");
+        assertThat(rejection("search-timeout", "0s")).contains("searchTimeout");
+        assertThat(rejection("snapshot-keep-alive", "500ms")).contains("snapshotKeepAlive");
+        assertThat(rejection("tie-breaker-field", " ")).contains("tieBreakerField");
+        assertThat(rejection("min-prefix-length", "-1")).contains("minPrefixLength");
+    }
+
+    @Test
+    void limitsThatContradictEachOtherAreRejected() {
+        assertThat(rejection("default-page-size", "200")).contains("default-page-size");
+        assertThat(rejection("max-input-length", "1")).contains("min-prefix-length");
     }
 }

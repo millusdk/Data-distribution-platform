@@ -9,6 +9,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -18,18 +19,19 @@ import org.springframework.web.client.RestClient;
 class HttpJsonEntityLoaderTest {
 
     private static final String URL = "http://internal/api/things/{id}";
+    private static final int MAX_RESPONSE_SIZE = 10 * 1024 * 1024;
 
     private final RestClient.Builder builder = RestClient.builder();
     private final MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
     private final HttpJsonEntityLoader loader =
-            new HttpJsonEntityLoader(builder.build(), URL, JsonMapper.builder().build());
+            new HttpJsonEntityLoader(builder.build(), URL, JsonMapper.builder().build(), MAX_RESPONSE_SIZE);
 
     @Test
-    void storesTheBodyUnchanged() {
+    void returnsTheBodyAsJson() {
         String body = "{ \"id\": \"7\", \"nested\": { \"whatever\": true },  \"list\": [1, 2] }";
         server.expect(requestTo("http://internal/api/things/7")).andRespond(withSuccess(body, MediaType.APPLICATION_JSON));
 
-        assertThat(loader.fetch("7")).contains(RawJson.of(body));
+        assertThat(loader.fetch("7")).contains(json(body));
     }
 
     @Test
@@ -69,12 +71,16 @@ class HttpJsonEntityLoaderTest {
 
         assertThatExceptionOfType(UnprocessableEventException.class).isThrownBy(() -> limited.fetch("1"))
                 .withMessageContaining("more than 22 bytes");
-        assertThat(limited.fetch("2")).contains(RawJson.of("{\"id\": \"2\", \"x\": \"12\"}"));
+        assertThat(limited.fetch("2")).contains(json("{\"id\": \"2\", \"x\": \"12\"}"));
     }
 
     @Test
     void sourceUrlMustContainIdPlaceholder() {
         assertThatIllegalStateException().isThrownBy(
-                () -> new HttpJsonEntityLoader(builder.build(), "http://internal/api/things", null));
+                () -> new HttpJsonEntityLoader(builder.build(), "http://internal/api/things", null, MAX_RESPONSE_SIZE));
+    }
+
+    private static ObjectNode json(String json) {
+        return (ObjectNode) JsonMapper.shared().readTree(json);
     }
 }

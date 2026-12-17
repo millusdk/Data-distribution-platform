@@ -7,6 +7,7 @@ import java.util.Optional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -28,17 +29,12 @@ import org.springframework.web.client.RestClient;
  * Timeouts are properties of the {@link RestClient}'s request factory; the auto-configuration
  * sets them from {@code dataplatform.loader.http.*}.
  */
-public class HttpJsonEntityLoader implements EntityLoader<RawJson> {
+public class HttpJsonEntityLoader implements EntityLoader<ObjectNode> {
 
     private final RestClient client;
     private final String sourceUrl;
     private final JsonMapper jsonMapper;
     private final int maxResponseSize;
-
-    /** With the default maximum response size, see {@link LoaderProperties.Http}. */
-    public HttpJsonEntityLoader(RestClient client, String sourceUrl, JsonMapper jsonMapper) {
-        this(client, sourceUrl, jsonMapper, (int) LoaderProperties.Http.defaults().maxResponseSize().toBytes());
-    }
 
     /**
      * @param sourceUrl       URL template of the entity, with {@code {id}} as placeholder for
@@ -60,7 +56,7 @@ public class HttpJsonEntityLoader implements EntityLoader<RawJson> {
     }
 
     @Override
-    public Optional<RawJson> fetch(String entityId) {
+    public Optional<ObjectNode> fetch(String entityId) {
         Response response = client.get()
                 .uri(sourceUrl, entityId)
                 .accept(MediaType.APPLICATION_JSON)
@@ -82,8 +78,7 @@ public class HttpJsonEntityLoader implements EntityLoader<RawJson> {
         if (body == null || body.length == 0) {
             throw new UnprocessableEventException("GET " + describe(entityId) + " returned an empty body");
         }
-        requireJsonObject(entityId, body);
-        return Optional.of(RawJson.of(body));
+        return Optional.of(parseJsonObject(entityId, body));
     }
 
     /**
@@ -98,7 +93,7 @@ public class HttpJsonEntityLoader implements EntityLoader<RawJson> {
         return bytes.length > maxResponseSize ? new Response(status, null, true) : new Response(status, bytes, false);
     }
 
-    private void requireJsonObject(String entityId, byte[] body) {
+    private ObjectNode parseJsonObject(String entityId, byte[] body) {
         JsonNode node;
         try {
             node = jsonMapper.readTree(body);
@@ -106,9 +101,10 @@ public class HttpJsonEntityLoader implements EntityLoader<RawJson> {
         catch (JacksonException ex) {
             throw new UnprocessableEventException("GET " + describe(entityId) + " did not return valid JSON", ex);
         }
-        if (node == null || !node.isObject()) {
+        if (!(node instanceof ObjectNode object)) {
             throw new UnprocessableEventException("GET " + describe(entityId) + " did not return a JSON object");
         }
+        return object;
     }
 
     private String describe(String entityId) {

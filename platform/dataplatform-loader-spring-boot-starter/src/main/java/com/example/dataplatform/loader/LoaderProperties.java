@@ -1,14 +1,21 @@
 package com.example.dataplatform.loader;
 
 import java.time.Duration;
+import java.util.List;
 
 import com.example.dataplatform.events.Topology;
-
-import org.springframework.util.unit.DataSize;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import org.hibernate.validator.constraints.time.DurationMin;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.util.unit.DataSize;
+import org.springframework.validation.annotation.Validated;
 
 /**
  * Configuration of a loader application. A loader handles exactly one entity type of one
@@ -40,6 +47,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * Consumer concurrency and prefetch are configured with the standard
  * {@code spring.rabbitmq.listener.simple.*} properties. Retries are not: they are handled by
  * the broker (see {@link Retry}).
+ * <p>
+ * Default values are only those of {@code @DefaultValue}, and the constraints are checked when
+ * the properties are bound: an invalid value stops the startup, naming the property. The
+ * constructors only check what relates two values.
  *
  * @param system          logical name of the internal system, e.g. {@code example}
  * @param entityType      the entity type this loader handles, e.g. {@code product}
@@ -64,43 +75,36 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                        loader: one consumer thread, on a queue with a single active consumer
  *                        ({@code x-single-active-consumer}, set by whoever configures
  *                        RabbitMQ; the loader doesn't check it), so further replicas wait as
- *                        standbys. Off by
- *                        default: events are processed concurrently, and two
+ *                        standbys. Off by default: events are processed concurrently, and two
  *                        events for the same entity processed at the same moment can, rarely,
  *                        store an older state. Turn it on for sources whose data must always
  *                        be correct; it overrides the listener's concurrency settings.
  * @param refresh         the background refresh of stored documents, see {@link Refresh}
  */
 @ConfigurationProperties("dataplatform.loader")
+@Validated
 public record LoaderProperties(
-        String system,
-        String entityType,
+        @NotBlank String system,
+        @NotBlank String entityType,
         String sourceUrl,
         String index,
         @DefaultValue("false") boolean declareTopology,
-        @DefaultValue Retry retry,
-        @DefaultValue Http http,
-        @DefaultValue Auth auth,
+        @DefaultValue @Valid Retry retry,
+        @DefaultValue @Valid Http http,
+        @DefaultValue @Valid Auth auth,
         String schema,
         @DefaultValue("false") boolean sequential,
-        @DefaultValue Refresh refresh) {
+        @DefaultValue @Valid Refresh refresh) {
 
     public LoaderProperties {
-        if (system == null || system.isBlank()) {
-            throw new IllegalStateException("Property 'dataplatform.loader.system' must be set");
+        if (system != null && !system.isBlank() && entityType != null && !entityType.isBlank()) {
+            // Checks that both are valid RabbitMQ and Elasticsearch names; a missing one is
+            // reported by @NotBlank
+            Topology.queue(system, entityType);
         }
-        if (entityType == null || entityType.isBlank()) {
-            throw new IllegalStateException("Property 'dataplatform.loader.entity-type' must be set");
-        }
-        // Validates both names, so misconfiguration fails at startup
-        Topology.queue(system, entityType);
         sourceUrl = blankToNull(sourceUrl);
         index = blankToNull(index);
-        retry = retry != null ? retry : Retry.defaults();
-        http = http != null ? http : Http.defaults();
-        auth = auth != null ? auth : Auth.none();
         schema = blankToNull(schema);
-        refresh = refresh != null ? refresh : Refresh.defaults();
     }
 
     /** The queue this loader consumes: {@code dp.<system>.<entityType>}. */
@@ -140,39 +144,19 @@ public record LoaderProperties(
      *                   letter before it leaves the message to the queue's own dead-lettering
      */
     public record Retry(
-            @DefaultValue("5") int maxRetries,
-            @DefaultValue("1m") Duration baseDelay,
+            @DefaultValue("5") @Min(1) int maxRetries,
+            @DefaultValue("1m") @NotNull @DurationMin(millis = 1) Duration baseDelay,
             Duration maxDelay,
-            @DefaultValue("10s") Duration deadLetterConfirmTimeout) {
+            @DefaultValue("10s") @NotNull @DurationMin(millis = 1) Duration deadLetterConfirmTimeout) {
 
-        public Retry(int maxRetries, Duration baseDelay, Duration maxDelay) {
-            this(maxRetries, baseDelay, maxDelay, null);
-        }
-
-        @ConstructorBinding
         public Retry {
-            if (maxRetries < 1) {
-                throw new IllegalStateException(
-                        "Property 'dataplatform.loader.retry.max-retries' must be at least 1, but is " + maxRetries);
+            if (maxDelay == null && baseDelay != null) {
+                maxDelay = baseDelay.multipliedBy(Math.max(maxRetries, 1));
             }
-            if (baseDelay == null || baseDelay.toMillis() < 1) {
-                throw new IllegalStateException(
-                        "Property 'dataplatform.loader.retry.base-delay' must be positive, but is " + baseDelay);
-            }
-            maxDelay = maxDelay != null ? maxDelay : baseDelay.multipliedBy(maxRetries);
-            if (maxDelay.compareTo(baseDelay) < 0) {
+            if (maxDelay != null && baseDelay != null && maxDelay.compareTo(baseDelay) < 0) {
                 throw new IllegalStateException("Property 'dataplatform.loader.retry.max-delay' (" + maxDelay
                         + ") must not be shorter than 'base-delay' (" + baseDelay + ")");
             }
-            deadLetterConfirmTimeout = deadLetterConfirmTimeout != null ? deadLetterConfirmTimeout : Duration.ofSeconds(10);
-            if (deadLetterConfirmTimeout.toMillis() < 1) {
-                throw new IllegalStateException("Property 'dataplatform.loader.retry.dead-letter-confirm-timeout' "
-                        + "must be positive, but is " + deadLetterConfirmTimeout);
-            }
-        }
-
-        public static Retry defaults() {
-            return new Retry(5, Duration.ofMinutes(1), null);
         }
 
         /** How long the broker holds the message before retry number {@code retry} (1-based). */
@@ -204,29 +188,11 @@ public record LoaderProperties(
      */
     public record Refresh(
             @DefaultValue("true") boolean enabled,
-            @DefaultValue("1m") Duration interval,
-            @DefaultValue("100") int batchSize,
-            @DefaultValue("1d") Duration minAge) {
-
-        public Refresh {
-            if (interval == null || interval.toMillis() < 1) {
-                throw new IllegalStateException(
-                        "Property 'dataplatform.loader.refresh.interval' must be positive, but is " + interval);
-            }
-            if (batchSize < 1) {
-                throw new IllegalStateException(
-                        "Property 'dataplatform.loader.refresh.batch-size' must be at least 1, but is " + batchSize);
-            }
-            if (minAge == null || minAge.isNegative()) {
-                throw new IllegalStateException(
-                        "Property 'dataplatform.loader.refresh.min-age' must not be negative, but is " + minAge);
-            }
-        }
-
-        public static Refresh defaults() {
-            return new Refresh(true, Duration.ofMinutes(1), 100, Duration.ofDays(1));
-        }
+            @DefaultValue("1m") @NotNull @DurationMin(millis = 1) Duration interval,
+            @DefaultValue("100") @Min(1) int batchSize,
+            @DefaultValue("1d") @NotNull @DurationMin(seconds = 0) Duration minAge) {
     }
+
     /**
      * How {@link HttpJsonEntityLoader} calls the source system. A source that doesn't answer in
      * time fails the attempt, which is then retried like any other transient error, so a
@@ -236,32 +202,20 @@ public record LoaderProperties(
      *
      * @param connectTimeout  longest wait for a connection to the source
      * @param readTimeout     longest wait for data from the source once connected
-     * @param maxResponseSize largest response body accepted; a larger one can't be stored and
-     *                        the event is dead-lettered at once
+     * @param maxResponseSize largest response body accepted, below 2GB; a larger one can't be
+     *                        stored and the event is dead-lettered at once
      */
     public record Http(
-            @DefaultValue("5s") Duration connectTimeout,
-            @DefaultValue("30s") Duration readTimeout,
-            @DefaultValue("10MB") DataSize maxResponseSize) {
+            @DefaultValue("5s") @NotNull @DurationMin(millis = 1) Duration connectTimeout,
+            @DefaultValue("30s") @NotNull @DurationMin(millis = 1) Duration readTimeout,
+            @DefaultValue("10MB") @NotNull DataSize maxResponseSize) {
 
         public Http {
-            requirePositive("connect-timeout", connectTimeout);
-            requirePositive("read-timeout", readTimeout);
-            if (maxResponseSize == null || maxResponseSize.toBytes() < 1
-                    || maxResponseSize.toBytes() >= Integer.MAX_VALUE) {
+            // No standard constraint for a DataSize
+            if (maxResponseSize != null
+                    && (maxResponseSize.toBytes() < 1 || maxResponseSize.toBytes() >= Integer.MAX_VALUE)) {
                 throw new IllegalStateException("Property 'dataplatform.loader.http.max-response-size' must be "
                         + "between 1B and 2GB, but is " + maxResponseSize);
-            }
-        }
-
-        public static Http defaults() {
-            return new Http(Duration.ofSeconds(5), Duration.ofSeconds(30), DataSize.ofMegabytes(10));
-        }
-
-        private static void requirePositive(String name, Duration value) {
-            if (value == null || value.toMillis() < 1) {
-                throw new IllegalStateException(
-                        "Property 'dataplatform.loader.http." + name + "' must be positive, but is " + value);
             }
         }
     }
@@ -279,14 +233,13 @@ public record LoaderProperties(
      * before they expire.</li>
      * </ul>
      */
-    public record Auth(@DefaultValue("none") Type type, Basic basic, OAuth2 oauth2) {
+    public record Auth(@DefaultValue("none") Type type, @Valid Basic basic, @Valid OAuth2 oauth2) {
 
         public enum Type {
             NONE, BASIC, OAUTH2
         }
 
         public Auth {
-            type = type != null ? type : Type.NONE;
             if (type == Type.BASIC && basic == null) {
                 throw new IllegalStateException("Property 'dataplatform.loader.auth.basic.username' and "
                         + "'password' must be set when 'dataplatform.loader.auth.type' is basic");
@@ -297,23 +250,12 @@ public record LoaderProperties(
             }
         }
 
-        public static Auth none() {
-            return new Auth(Type.NONE, null, null);
-        }
-
         /**
          * @param username user name sent to the source system
          * @param password password sent to the source system; keep it out of the configuration
          *                 file, e.g. in an environment variable or a mounted secret
          */
-        public record Basic(String username, String password) {
-
-            public Basic {
-                if (username == null || username.isBlank() || password == null || password.isEmpty()) {
-                    throw new IllegalStateException(
-                            "Property 'dataplatform.loader.auth.basic.username' and 'password' must both be set");
-                }
-            }
+        public record Basic(@NotBlank String username, @NotEmpty String password) {
 
             @Override
             public String toString() {
@@ -323,30 +265,21 @@ public record LoaderProperties(
 
         /**
          * @param tokenUri  token endpoint, e.g.
-         *                  {@code https://keycloak/realms/internal/protocol/openid-connect/token}
+         *                  {@code https://keycloak/realms/internal/protocol/openid-connect/token};
+         *                  https, because the client certificate is presented over TLS
          * @param clientId  the loader's client id
          * @param sslBundle name of the SSL bundle ({@code spring.ssl.bundle.*}) with the client
          *                  certificate and key, and the trust store for the token endpoint
          * @param scopes    scopes to request; none by default
          */
-        public record OAuth2(String tokenUri, String clientId, String sslBundle, java.util.List<String> scopes) {
+        public record OAuth2(
+                @NotBlank @Pattern(regexp = "https://.+", message = "must be an https URL") String tokenUri,
+                @NotBlank String clientId,
+                @NotBlank String sslBundle,
+                List<String> scopes) {
 
             public OAuth2 {
-                require("token-uri", tokenUri);
-                require("client-id", clientId);
-                require("ssl-bundle", sslBundle);
-                if (!tokenUri.startsWith("https://")) {
-                    throw new IllegalStateException("Property 'dataplatform.loader.auth.oauth2.token-uri' must be an "
-                            + "https URL, because the client certificate is presented over TLS, but is " + tokenUri);
-                }
-                scopes = scopes != null ? java.util.List.copyOf(scopes) : java.util.List.of();
-            }
-
-            private static void require(String name, String value) {
-                if (value == null || value.isBlank()) {
-                    throw new IllegalStateException(
-                            "Property 'dataplatform.loader.auth.oauth2." + name + "' must be set");
-                }
+                scopes = scopes != null ? List.copyOf(scopes) : List.of();
             }
         }
     }

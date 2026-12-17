@@ -47,11 +47,6 @@ public class BackgroundRefresh implements SmartLifecycle {
 
     private ScheduledExecutorService scheduler;
 
-    public BackgroundRefresh(RabbitOperations rabbit, RefreshCandidates candidates, EntityRefresher refresher,
-            LoaderProperties properties, Clock clock) {
-        this(rabbit, candidates, refresher, properties, clock, ObservationRegistry.NOOP);
-    }
-
     /** @param observations where each run's observation ({@value #OBSERVATION}) is reported */
     public BackgroundRefresh(RabbitOperations rabbit, RefreshCandidates candidates, EntityRefresher refresher,
             LoaderProperties properties, Clock clock, ObservationRegistry observations) {

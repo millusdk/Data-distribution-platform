@@ -82,10 +82,6 @@ public final class QueryFields {
      */
     public record Field(String name, Type type, String path, String textPath, String description) {
 
-        public Field(String name, Type type, String path, String textPath) {
-            this(name, type, path, textPath, null);
-        }
-
         /** Name of the field in a GraphQL sort enum: {@code updatedAt} → {@code UPDATED_AT}. */
         public String sortName() {
             return name.replaceAll("([a-z0-9])([A-Z])", "$1_$2").toUpperCase(Locale.ROOT);
@@ -161,40 +157,40 @@ public final class QueryFields {
         }
 
         public Builder id(String name, String path) {
-            return add(new Field(name, Type.ID, path, null));
+            return add(new Field(name, Type.ID, path, null, null));
         }
 
         /** A string matched exactly (keyword field), without full-text matching. */
         public Builder string(String name, String keywordPath) {
-            return add(new Field(name, Type.STRING, keywordPath, null));
+            return add(new Field(name, Type.STRING, keywordPath, null, null));
         }
 
         /** A string with an exact (keyword) and a full-text (text) representation. */
         public Builder string(String name, String keywordPath, String textPath) {
-            return add(new Field(name, Type.STRING, keywordPath, textPath));
+            return add(new Field(name, Type.STRING, keywordPath, textPath, null));
         }
 
         /** Full text only (text field): matching, but no exact matching or sorting. */
         public Builder text(String name, String textPath) {
-            return add(new Field(name, Type.TEXT, null, textPath));
+            return add(new Field(name, Type.TEXT, null, textPath, null));
         }
 
         /** A decimal number ({@code FloatFilter}). */
         public Builder number(String name, String path) {
-            return add(new Field(name, Type.NUMBER, path, null));
+            return add(new Field(name, Type.NUMBER, path, null, null));
         }
 
         /** A whole number ({@code IntFilter}). */
         public Builder integer(String name, String path) {
-            return add(new Field(name, Type.INTEGER, path, null));
+            return add(new Field(name, Type.INTEGER, path, null, null));
         }
 
         public Builder dateTime(String name, String path) {
-            return add(new Field(name, Type.DATE_TIME, path, null));
+            return add(new Field(name, Type.DATE_TIME, path, null, null));
         }
 
         public Builder bool(String name, String path) {
-            return add(new Field(name, Type.BOOLEAN, path, null));
+            return add(new Field(name, Type.BOOLEAN, path, null, null));
         }
 
         /** Describes the field declared last, in the generated schema. */

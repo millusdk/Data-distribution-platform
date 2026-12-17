@@ -10,8 +10,6 @@ import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.util.BinaryData;
 import co.elastic.clients.util.ContentType;
 import com.example.dataplatform.events.DocumentMetadata;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -63,8 +61,8 @@ public class ElasticsearchDocumentStore implements DocumentStore {
     }
 
     @Override
-    public void upsert(String index, String id, Object document) {
-        BinaryData body = BinaryData.of(jsonMapper.writeValueAsBytes(withMetadata(id, document)),
+    public void upsert(String index, String id, ObjectNode document) {
+        BinaryData body = BinaryData.of(jsonMapper.writeValueAsBytes(withMetadata(document)),
                 ContentType.APPLICATION_JSON);
         try {
             client.index(i -> i.index(index).id(id).document(body).requireAlias(true));
@@ -78,25 +76,13 @@ public class ElasticsearchDocumentStore implements DocumentStore {
     }
 
     /**
-     * The document as a JSON object, with the platform's own fields ({@link DocumentMetadata})
-     * set: they replace anything the source sent under that name.
+     * Sets the platform's own fields ({@link DocumentMetadata}) in the document: they replace
+     * anything the source sent under that name.
      */
-    ObjectNode withMetadata(String id, Object document) {
-        JsonNode tree;
-        try {
-            tree = document instanceof RawJson raw
-                    ? jsonMapper.readTree(raw.bytes())
-                    : jsonMapper.valueToTree(document);
-        }
-        catch (JacksonException ex) {
-            throw new UnprocessableEventException("Document " + id + " is not valid JSON: " + ex.getOriginalMessage());
-        }
-        if (!(tree instanceof ObjectNode object)) {
-            throw new UnprocessableEventException("Document " + id + " is not a JSON object");
-        }
-        object.putObject(DocumentMetadata.FIELD)
+    ObjectNode withMetadata(ObjectNode document) {
+        document.putObject(DocumentMetadata.FIELD)
                 .put(DocumentMetadata.REFRESHED_AT, clock.instant().toString());
-        return object;
+        return document;
     }
 
     @Override

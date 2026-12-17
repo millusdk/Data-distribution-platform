@@ -14,6 +14,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Duration;
+
+import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -31,11 +33,14 @@ class ChangeEventMessageListenerTest {
     private static final long TAG = 42;
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
-    private final ChangeEventProcessor processor = mock(ChangeEventProcessor.class);
+    private final ChangeEventProcessor processor = mock(ChangeEventProcessor.class,
+            invocation -> invocation.getMethod().getReturnType() == ChangeEventProcessor.Outcome.class
+                    ? ChangeEventProcessor.Outcome.STORED : null);
     private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
     private final Channel channel = mock(Channel.class);
     private final ChangeEventMessageListener listener = new ChangeEventMessageListener(jsonMapper, processor,
-            new LoaderProperties.Retry(5, Duration.ofMinutes(1), null), deadLetters);
+            TestProperties.loader("system", "crm", "entity-type", "customer").retry(), deadLetters,
+            ObservationRegistry.NOOP, "crm", "customer");
 
     @Test
     void processedMessageIsAcknowledged() throws Exception {

@@ -29,10 +29,12 @@ class ChangeEventObservationTest {
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
     private final List<Observation.Context> started = new ArrayList<>();
     private final ObservationRegistry observations = ObservationRegistry.create();
-    private final ChangeEventProcessor processor = mock(ChangeEventProcessor.class);
+    private final ChangeEventProcessor processor = mock(ChangeEventProcessor.class,
+            invocation -> invocation.getMethod().getReturnType() == ChangeEventProcessor.Outcome.class
+                    ? ChangeEventProcessor.Outcome.STORED : null);
     private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
     private final ChangeEventMessageListener listener = new ChangeEventMessageListener(JsonMapper.shared(),
-            processor, new LoaderProperties.Retry(1, Duration.ofMinutes(1), null), deadLetters, observations,
+            processor, TestProperties.loader("system", "crm", "entity-type", "customer", "retry.max-retries", "1").retry(), deadLetters, observations,
             "crm", "customer");
 
     ChangeEventObservationTest() {

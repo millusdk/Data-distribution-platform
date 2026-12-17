@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.TestProperties;
 import com.rabbitmq.client.ShutdownSignalException;
 import com.rabbitmq.client.impl.AMQImpl;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class TopologyVerifierTest {
 
     private final RabbitOperations rabbit = mock(RabbitOperations.class);
     private final TopologyVerifier verifier = new TopologyVerifier(rabbit,
-            new LoaderProperties("example", "product", null, null, false, null, null, null, null, false, null));
+            TestProperties.loader("system", "example", "entity-type", "product"));
 
     @Test
     void existingQueuesPass() {

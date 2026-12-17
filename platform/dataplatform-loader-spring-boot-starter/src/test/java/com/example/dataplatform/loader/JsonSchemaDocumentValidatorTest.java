@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 class JsonSchemaDocumentValidatorTest {
 
@@ -78,15 +79,6 @@ class JsonSchemaDocumentValidatorTest {
     }
 
     @Test
-    void documentsOfCustomLoadersAreConvertedToJsonFirst() {
-        record Item(String id, String name) {
-        }
-        assertThatCode(() -> validator.validate("1", new Item("1", "Lamp"))).doesNotThrowAnyException();
-        assertThatExceptionOfType(UnprocessableEventException.class)
-                .isThrownBy(() -> validator.validate("1", new Item("1", null)));
-    }
-
-    @Test
     void invalidSchemaStopsTheStartup() {
         assertThatIllegalStateException().isThrownBy(() -> validator("{ not json"))
                 .withMessageContaining("product.schema.json is not a valid JSON Schema");
@@ -96,7 +88,7 @@ class JsonSchemaDocumentValidatorTest {
 
     private void validate(String json) {
         String id = jsonMapper.readTree(json).path("id").asString("7");
-        validator.validate(id, RawJson.of(json));
+        validator.validate(id, (ObjectNode) jsonMapper.readTree(json));
     }
 
     private JsonSchemaDocumentValidator validator(String schema) {

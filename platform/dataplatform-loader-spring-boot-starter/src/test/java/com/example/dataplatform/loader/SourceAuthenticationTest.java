@@ -29,6 +29,7 @@ import org.springframework.web.client.RestClient;
 class SourceAuthenticationTest {
 
     private static final String URL = "https://internal/api/things/{id}";
+    private static final int MAX_RESPONSE_SIZE = 10 * 1024 * 1024;
     private static final String TOKEN_URI = "https://keycloak/realms/internal/protocol/openid-connect/token";
     private static final String BODY = "{\"id\": \"1\"}";
 
@@ -136,7 +137,7 @@ class SourceAuthenticationTest {
     }
 
     private HttpJsonEntityLoader loader() {
-        return new HttpJsonEntityLoader(builder.build(), URL, JsonMapper.builder().build());
+        return new HttpJsonEntityLoader(builder.build(), URL, JsonMapper.builder().build(), MAX_RESPONSE_SIZE);
     }
 
     /** A token endpoint that hands out token-1, token-2, ... and records the requests. */

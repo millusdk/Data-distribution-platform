@@ -45,7 +45,7 @@ class DocumentRepositoryTest {
     private static final SearchArgumentParser ARGUMENTS = new SearchArgumentParser(5, 50, 256, 2);
 
     private final ElasticsearchClient client = mock(ElasticsearchClient.class);
-    private final DocumentRepository<Doc> repository = new DocumentRepository<>(client, ServiceProperties.defaults(),
+    private final DocumentRepository<Doc> repository = new DocumentRepository<>(client, TestProperties.service(),
             "dp-demo-doc", Doc.class, FIELDS, List.of("name"), ARGUMENTS);
 
     @Test
@@ -122,7 +122,7 @@ class DocumentRepositoryTest {
 
     @Test
     void aRepositoryWithoutFieldsCanOnlyBeSearchedByText() throws Exception {
-        DocumentRepository<Doc> textOnly = new DocumentRepository<>(client, ServiceProperties.defaults(),
+        DocumentRepository<Doc> textOnly = new DocumentRepository<>(client, TestProperties.service(),
                 "dp-demo-doc", Doc.class, null, List.of("name"), ARGUMENTS);
 
         assertThatExceptionOfType(InvalidQueryException.class)

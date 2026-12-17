@@ -12,14 +12,14 @@ import com.networknt.schema.SchemaRegistryConfig;
 import com.networknt.schema.SpecificationVersion;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Validates documents against a JSON Schema, see {@code dataplatform.loader.schema}.
  * <p>
  * Schemas without {@code $schema} are read as draft 2020-12. {@code format} keywords such as
  * {@code date-time} are checked, not only annotated. The schema must be self-contained:
- * references to other files or URLs are not fetched. Documents of a custom
- * {@link EntityLoader} are converted to JSON first.
+ * references to other files or URLs are not fetched.
  */
 public class JsonSchemaDocumentValidator implements DocumentValidator {
 
@@ -28,7 +28,6 @@ public class JsonSchemaDocumentValidator implements DocumentValidator {
 
     private final Schema schema;
     private final String schemaName;
-    private final JsonMapper jsonMapper;
 
     /**
      * @param schemaJson the schema document
@@ -37,7 +36,6 @@ public class JsonSchemaDocumentValidator implements DocumentValidator {
      */
     public JsonSchemaDocumentValidator(byte[] schemaJson, String schemaName, JsonMapper jsonMapper) {
         this.schemaName = schemaName;
-        this.jsonMapper = jsonMapper;
         List<Error> schemaErrors;
         try {
             JsonNode schemaNode = jsonMapper.readTree(schemaJson);
@@ -66,10 +64,8 @@ public class JsonSchemaDocumentValidator implements DocumentValidator {
     }
 
     @Override
-    public void validate(String entityId, Object document) {
-        JsonNode node = document instanceof RawJson raw ? jsonMapper.readTree(raw.bytes())
-                : jsonMapper.valueToTree(document);
-        List<Error> errors = schema.validate(node);
+    public void validate(String entityId, ObjectNode document) {
+        List<Error> errors = schema.validate(document);
         if (!errors.isEmpty()) {
             throw new UnprocessableEventException("Document " + entityId + " doesn't match " + schemaName + ": "
                     + describe(errors));

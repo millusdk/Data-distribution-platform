@@ -10,6 +10,8 @@ dependencies {
     api libs.spring.boot.starter.rabbitmq
     api libs.spring.boot.starter.elasticsearch
     api libs.spring.boot.starter.jackson
+    // Validates dataplatform.loader.* on startup
+    implementation libs.spring.boot.starter.validation
     // Fetches entities from the internal systems (HttpJsonEntityLoader)
     api libs.spring.boot.starter.restclient
     // Basic auth and OAuth2 client credentials towards the source systems

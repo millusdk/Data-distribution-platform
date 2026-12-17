@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import java.time.Duration;
 
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.TestProperties;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
@@ -38,6 +39,6 @@ class PublisherConfirmsConfigurationTest {
 
     @Test
     void waitsTenSecondsForAConfirmByDefault() {
-        assertThat(LoaderProperties.Retry.defaults().deadLetterConfirmTimeout()).isEqualTo(Duration.ofSeconds(10));
+        assertThat(TestProperties.loader("system", "crm", "entity-type", "customer").retry().deadLetterConfirmTimeout()).isEqualTo(Duration.ofSeconds(10));
     }
 }

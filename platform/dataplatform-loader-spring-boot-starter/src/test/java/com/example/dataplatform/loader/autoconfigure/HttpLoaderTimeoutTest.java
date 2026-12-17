@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.TestProperties;
 import com.example.dataplatform.loader.UnprocessableEventException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -53,8 +54,9 @@ class HttpLoaderTimeoutTest {
     }
 
     private static HttpJsonEntityLoader loader(String sourceUrl, Duration readTimeout) {
-        LoaderProperties properties = new LoaderProperties("demo", "thing", sourceUrl, null, true, null,
-                new LoaderProperties.Http(Duration.ofSeconds(1), readTimeout, DataSize.ofKilobytes(1)), null, null, false, null);
+        LoaderProperties properties = TestProperties.loader("system", "demo", "entity-type", "thing",
+                "source-url", sourceUrl, "http.connect-timeout", "1s", "http.read-timeout", readTimeout.toMillis() + "ms",
+                "http.max-response-size", "1KB");
         return DataPlatformLoaderAutoConfiguration.httpLoader(properties, RestClient.builder(),
                 ClientHttpRequestFactoryBuilder.detect(), HttpClientSettings.defaults(), null, JsonMapper.builder().build());
     }

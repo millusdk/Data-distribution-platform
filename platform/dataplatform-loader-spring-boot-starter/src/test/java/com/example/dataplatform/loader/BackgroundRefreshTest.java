@@ -49,34 +49,12 @@ class BackgroundRefreshTest {
             .bind("dataplatform.loader", LoaderProperties.class).get();
     private final List<Message> sent = new ArrayList<>();
     private final BackgroundRefresh refresh = new BackgroundRefresh(rabbit, candidates,
-            new EntityRefresher(rabbit, JsonMapper.shared(), properties), properties, Clock.fixed(NOW, ZoneOffset.UTC));
+            new EntityRefresher(rabbit, JsonMapper.shared(), properties), properties, Clock.fixed(NOW, ZoneOffset.UTC),
+            ObservationRegistry.NOOP);
 
     BackgroundRefreshTest() {
         org.mockito.Mockito.doAnswer(invocation -> sent.add(invocation.getArgument(2)))
                 .when(rabbit).send(any(String.class), any(String.class), any(Message.class));
-    }
-
-    @Test
-    void defaults() {
-        LoaderProperties.Refresh defaults = LoaderProperties.Refresh.defaults();
-
-        assertThat(defaults.enabled()).isTrue();
-        assertThat(defaults.batchSize()).isEqualTo(100);
-        assertThat(defaults.interval()).hasMinutes(1);
-        assertThat(defaults.minAge()).hasDays(1);
-    }
-
-    @Test
-    void invalidSettingsStopTheStartup() {
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new LoaderProperties.Refresh(true, Duration.ZERO, 100, Duration.ofDays(1)))
-                .withMessageContaining("refresh.interval");
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new LoaderProperties.Refresh(true, Duration.ofMinutes(1), 0, Duration.ofDays(1)))
-                .withMessageContaining("refresh.batch-size");
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new LoaderProperties.Refresh(true, Duration.ofMinutes(1), 100, Duration.ofDays(-1)))
-                .withMessageContaining("refresh.min-age");
     }
 
     @Test

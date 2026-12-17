@@ -155,10 +155,8 @@ class IndexVerifierTest {
     }
 
     private IndexVerifier verifier(Duration timeout) {
-        ServiceProperties defaults = ServiceProperties.defaults();
-        ServiceProperties properties = new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2,
-                Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, timeout, List.of("dp-demo-product"));
-        assertThat(properties.tieBreakerField()).isEqualTo(defaults.tieBreakerField());
+        ServiceProperties properties = TestProperties.service("index-check-timeout", timeout.toMillis() + "ms",
+                "indexes", "dp-demo-product");
         return new IndexVerifier(client, properties, Duration.ofMillis(1));
     }
 

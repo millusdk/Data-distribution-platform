@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.TestProperties;
 import org.junit.jupiter.api.Test;
 
 class LoaderResolutionTest {
@@ -17,7 +18,7 @@ class LoaderResolutionTest {
     private final EntityLoader<?> customLoader = id -> Optional.empty();
 
     private static LoaderProperties properties(String sourceUrl) {
-        return new LoaderProperties("crm", "customer", sourceUrl, null, true, null, null, null, null, false, null);
+        return TestProperties.loader("system", "crm", "entity-type", "customer", "source-url", sourceUrl);
     }
 
     @Test

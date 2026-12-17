@@ -10,7 +10,7 @@ import java.util.Map;
 import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.JsonSchemaDocumentValidator;
 import com.example.dataplatform.loader.LoaderProperties;
-import com.example.dataplatform.loader.RawJson;
+import com.example.dataplatform.loader.TestProperties;
 import com.example.dataplatform.loader.UnprocessableEventException;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
@@ -41,7 +41,7 @@ class DocumentValidatorConfigurationTest {
 
         assertThat(validator).isInstanceOf(JsonSchemaDocumentValidator.class);
         assertThatExceptionOfType(UnprocessableEventException.class)
-                .isThrownBy(() -> validator.validate("1", RawJson.of("{}")))
+                .isThrownBy(() -> validator.validate("1", jsonMapper.createObjectNode()))
                 .withMessageContaining("memory:item.schema.json");
     }
 
@@ -53,7 +53,7 @@ class DocumentValidatorConfigurationTest {
     }
 
     private static LoaderProperties properties(String schema) {
-        return new LoaderProperties("demo", "item", null, null, true, null, null, null, schema, false, null);
+        return TestProperties.loader("system", "demo", "entity-type", "item", "schema", schema);
     }
 
     private static ResourceLoader resources(Map<String, String> files) {

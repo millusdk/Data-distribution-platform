@@ -16,6 +16,7 @@ import com.example.dataplatform.loader.UnprocessableEventException;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * How the store classifies Elasticsearch's answers, checked against a real Elasticsearch:
@@ -47,7 +48,7 @@ class ElasticsearchDocumentStoreIT {
 
     @Test
     void storesTheDocumentWithItsRefreshTime() throws IOException {
-        store.upsert(ALIAS, "1", Map.of("name", "Mug", "price", 4.5));
+        store.upsert(ALIAS, "1", document(Map.of("name", "Mug", "price", 4.5)));
 
         @SuppressWarnings("unchecked")
         Map<String, Object> stored = client.get(g -> g.index(ALIAS).id("1"), Map.class).source();
@@ -57,26 +58,26 @@ class ElasticsearchDocumentStoreIT {
 
     @Test
     void aFieldTheMappingDoesNotHaveIsUnprocessable() {
-        assertThatThrownBy(() -> store.upsert(ALIAS, "2", Map.of("name", "Mug", "colour", "red")))
+        assertThatThrownBy(() -> store.upsert(ALIAS, "2", document(Map.of("name", "Mug", "colour", "red"))))
                 .isInstanceOf(UnprocessableEventException.class)
                 .hasMessageContaining("dynamic introduction of [colour]");
     }
 
     @Test
     void aValueOfTheWrongTypeIsUnprocessable() {
-        assertThatThrownBy(() -> store.upsert(ALIAS, "3", Map.of("price", "cheap")))
+        assertThatThrownBy(() -> store.upsert(ALIAS, "3", document(Map.of("price", "cheap"))))
                 .isInstanceOf(UnprocessableEventException.class);
     }
 
     @Test
     void anIdOver512BytesIsUnprocessable() {
-        assertThatThrownBy(() -> store.upsert(ALIAS, "x".repeat(513), Map.of("name", "Mug")))
+        assertThatThrownBy(() -> store.upsert(ALIAS, "x".repeat(513), document(Map.of("name", "Mug"))))
                 .isInstanceOf(UnprocessableEventException.class);
     }
 
     @Test
     void aMissingAliasIsRetriedAndCreatesNoIndex() throws IOException {
-        assertThatThrownBy(() -> store.upsert("dp-it-store-missing", "1", Map.of("name", "Mug")))
+        assertThatThrownBy(() -> store.upsert("dp-it-store-missing", "1", document(Map.of("name", "Mug"))))
                 .isInstanceOf(IllegalStateException.class)
                 .isNotInstanceOf(UnprocessableEventException.class)
                 .hasMessageContaining("does not exist yet");
@@ -93,7 +94,7 @@ class ElasticsearchDocumentStoreIT {
             client.indices().create(c -> c.index(index).aliases(alias, a -> a));
         }
 
-        assertThatThrownBy(() -> store.upsert(alias, "1", Map.of("name", "Mug")))
+        assertThatThrownBy(() -> store.upsert(alias, "1", document(Map.of("name", "Mug"))))
                 .isInstanceOf(IllegalStateException.class)
                 .isNotInstanceOf(UnprocessableEventException.class);
     }
@@ -102,5 +103,9 @@ class ElasticsearchDocumentStoreIT {
     void deletingWhatIsNotThereSucceeds() {
         assertThatCode(() -> store.delete(ALIAS, "never-stored")).doesNotThrowAnyException();
         assertThatCode(() -> store.delete("dp-it-store-missing", "1")).doesNotThrowAnyException();
+    }
+
+    private static ObjectNode document(Map<String, Object> fields) {
+        return JsonMapper.shared().valueToTree(fields);
     }
 }

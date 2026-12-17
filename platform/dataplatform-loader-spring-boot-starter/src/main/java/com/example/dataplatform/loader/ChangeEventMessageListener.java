@@ -94,11 +94,6 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
     private final String system;
     private final String entityType;
 
-    public ChangeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
-            LoaderProperties.Retry retry, DeadLetterPublisher deadLetters) {
-        this(jsonMapper, processor, retry, deadLetters, ObservationRegistry.NOOP, "unknown", "unknown");
-    }
-
     /**
      * @param observations where each message's observation ({@link #OBSERVATION}) is reported
      * @param system       the loader's system, a tag of the observation
@@ -167,7 +162,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
             return OUTCOME_RETRIED;
         }
         channel.basicAck(deliveryTag, false);
-        return (outcome != null ? outcome : ChangeEventProcessor.Outcome.STORED).name().toLowerCase(Locale.ROOT);
+        return outcome.name().toLowerCase(Locale.ROOT);
     }
 
     private ChangeEvent parse(Message message) {

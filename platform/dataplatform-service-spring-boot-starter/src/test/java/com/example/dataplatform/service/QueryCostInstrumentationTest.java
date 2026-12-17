@@ -51,7 +51,7 @@ class QueryCostInstrumentationTest {
     private static final GraphQLSchema SCHEMA = schema();
 
     /** Defaults, except a page size of 20 and at most 100. */
-    private final QueryCostInstrumentation instrumentation = new QueryCostInstrumentation(ServiceProperties.defaults());
+    private final QueryCostInstrumentation instrumentation = new QueryCostInstrumentation(TestProperties.service());
 
     @Test
     void searchCostsTheSearchPlusEachItemsFields() {
@@ -116,7 +116,7 @@ class QueryCostInstrumentationTest {
         String aliases = IntStream.rangeClosed(1, 11).mapToObj(i -> "p" + i + ": product(id: \"1\") { id }")
                 .collect(Collectors.joining(" "));
 
-        ExecutionResult result = execute("{ " + aliases + " }", ServiceProperties.defaults());
+        ExecutionResult result = execute("{ " + aliases + " }", TestProperties.service());
 
         assertThat(result.getErrors()).singleElement().satisfies(error -> assertThat(error.getMessage())
                 .contains("11 top-level fields, more than the limit of 10"));
@@ -154,7 +154,7 @@ class QueryCostInstrumentationTest {
     }
 
     private static ServiceProperties withMaxCost(int maxQueryCost) {
-        return new ServiceProperties(20, 100, 10, maxQueryCost, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, Duration.ofMinutes(2), null);
+        return TestProperties.service("max-query-cost", String.valueOf(maxQueryCost));
     }
 
     private static GraphQLSchema schema() {

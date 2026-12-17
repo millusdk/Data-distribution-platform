@@ -41,7 +41,7 @@ class LoaderRetryConfigurationTest {
                 "dataplatform.loader.retry.max-delay", "20s"));
 
         assertThat(properties.retry()).isEqualTo(
-                new LoaderProperties.Retry(3, Duration.ofSeconds(10), Duration.ofSeconds(20)));
+                new LoaderProperties.Retry(3, Duration.ofSeconds(10), Duration.ofSeconds(20), Duration.ofSeconds(10)));
     }
 
     @Test

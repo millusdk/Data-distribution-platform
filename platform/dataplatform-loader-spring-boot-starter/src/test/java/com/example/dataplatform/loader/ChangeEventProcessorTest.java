@@ -22,7 +22,7 @@ class ChangeEventProcessorTest {
 
     private final DocumentStore store = mock(DocumentStore.class);
     private final ChangeEventProcessor processor = new ChangeEventProcessor(
-            new LoaderProperties("demo", "item", null, null, true, null, null, null, null, false), itemLoader, store);
+            new LoaderProperties("demo", "item", null, null, true, null, null, null, null, false, null), itemLoader, store);
 
     @Test
     void upsertStoresWhatTheSourceReturns() {
@@ -37,7 +37,7 @@ class ChangeEventProcessorTest {
     void documentThatFailsValidationIsNotStored() {
         source.put("1", RawJson.of("{\"anything\":[1,2,3]}"));
         ChangeEventProcessor validating = new ChangeEventProcessor(
-                new LoaderProperties("demo", "item", null, null, true, null, null, null, null, false), itemLoader, store,
+                new LoaderProperties("demo", "item", null, null, true, null, null, null, null, false, null), itemLoader, store,
                 (entityId, document) -> {
                     throw new UnprocessableEventException("Document " + entityId + " is missing name");
                 });
@@ -51,7 +51,7 @@ class ChangeEventProcessorTest {
     @Test
     void deleteIsNotValidated() {
         ChangeEventProcessor validating = new ChangeEventProcessor(
-                new LoaderProperties("demo", "item", null, null, true, null, null, null, null, false), itemLoader, store,
+                new LoaderProperties("demo", "item", null, null, true, null, null, null, null, false, null), itemLoader, store,
                 (entityId, document) -> {
                     throw new AssertionError("must not be called");
                 });
@@ -110,7 +110,7 @@ class ChangeEventProcessorTest {
     @Test
     void writesToConfiguredIndex() {
         ChangeEventProcessor custom = new ChangeEventProcessor(
-                new LoaderProperties("demo", "item", null, "items-v2", true, null, null, null, null, false), itemLoader, store);
+                new LoaderProperties("demo", "item", null, "items-v2", true, null, null, null, null, false, null), itemLoader, store);
         source.put("5", RawJson.of("{}"));
 
         custom.process(ChangeEvent.upsert("demo", "item", "5"));

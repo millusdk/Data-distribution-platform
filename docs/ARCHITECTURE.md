@@ -145,6 +145,20 @@ agree on it.
   pipeline as `index.final_pipeline`) was considered and works, but would move this into the
   service's index definition, away from the source contract. Validation uses networknt
   `json-schema-validator` 3.x, which is built on Jackson 3 like the rest of the platform.
+- **The index heals itself: a background refresh of the oldest documents.** A delete whose
+  event is lost, or dead-lettered and never replayed, would otherwise leave its document
+  forever: a resync only republishes entities that exist. So every loader stores, in a hidden
+  field (`_dp.refreshedAt`), when it last fetched each document, and while its queue is empty it
+  re-fetches the ones fetched longest ago, through refresh events on its own queue. A deleted
+  entity returns 404 and its document is removed; a stale one (see overlapping events above) is
+  corrected. The queue doubles as the load signal: a batch is only queued when no events wait,
+  so changes keep priority, and the cost (one source call per document per cycle) is capped by
+  `batch-size` per `interval`. A refresh time had to be the platform's own: a source's
+  `updatedAt` doesn't change when a document is refetched, so "oldest" would always pick the
+  same documents, and not every source has one. Considered instead: a full rebuild into a new
+  index with an alias switch (needs coordinating live changes with the rebuild; still the way
+  for mapping changes, see the roadmap) and mark-and-sweep after a resync (needs a reliable
+  "resync finished" signal, which concurrency and delayed retries make hard).
 - **Longer outages.** An outage that lasts longer than all retries together still moves the
   events of that period to the DLQ, which then need to be replayed (see the roadmap).
 - **Initial load and resync.** These replay `UPSERT` events for all ids. The example system has
@@ -222,7 +236,7 @@ agree on it.
    parties if needed.
 2. **Reliable publishing in internal systems.** Use a transactional outbox, or publisher confirms
    plus `mandatory`, so events are not lost when the broker is briefly unavailable.
-3. **Resync and reindex tooling.** Add a loader admin endpoint, or a scheduled job, to resync one
+3. **Resync and reindex tooling.** Add a loader admin endpoint (on top of `EntityRefresher`) to resync one
    id or a full entity type, and alias switching for mapping changes.
 4. **DLQ handling.** Add alerts on DLQ depth and a shovel or endpoint to replay dead letters.
 5. **Observability.** Add Micrometer counters (processed, removed, failed) and timers per

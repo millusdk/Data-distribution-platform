@@ -53,7 +53,7 @@ class DocumentValidatorConfigurationTest {
     }
 
     private static LoaderProperties properties(String schema) {
-        return new LoaderProperties("demo", "item", null, null, true, null, null, null, schema, false);
+        return new LoaderProperties("demo", "item", null, null, true, null, null, null, schema, false, null);
     }
 
     private static ResourceLoader resources(Map<String, String> files) {

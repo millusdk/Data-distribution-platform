@@ -17,6 +17,7 @@ import co.elastic.clients.elasticsearch.core.MgetResponse;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
+import com.example.dataplatform.events.DocumentMetadata;
 import com.example.dataplatform.service.query.ElasticsearchFilters;
 import com.example.dataplatform.service.query.Sort;
 
@@ -57,7 +58,8 @@ public class DocumentRepository<T> {
 
     public Optional<T> findById(String id) {
         try {
-            GetResponse<T> response = client.get(g -> g.index(index).id(id), documentType);
+            GetResponse<T> response = client.get(g -> g.index(index).id(id).sourceExcludes(DocumentMetadata.FIELD),
+                    documentType);
             return response.found() ? Optional.ofNullable(response.source()) : Optional.empty();
         }
         catch (ElasticsearchException ex) {
@@ -80,7 +82,9 @@ public class DocumentRepository<T> {
             return Map.of();
         }
         try {
-            MgetResponse<T> response = client.mget(m -> m.index(index).ids(List.copyOf(ids)), documentType);
+            MgetResponse<T> response = client.mget(
+                    m -> m.index(index).ids(List.copyOf(ids)).sourceExcludes(DocumentMetadata.FIELD),
+                    documentType);
             Map<String, T> result = new java.util.LinkedHashMap<>();
             response.docs().forEach(item -> {
                 if (item.isResult() && item.result().found() && item.result().source() != null) {
@@ -133,6 +137,8 @@ public class DocumentRepository<T> {
                         .from(page * size)
                         .size(size)
                         .trackTotalHits(t -> t.enabled(true))
+                        // The platform's own fields are never part of what a service returns
+                        .source(src -> src.filter(f -> f.excludes(DocumentMetadata.FIELD)))
                         .query(q -> q.bool(b -> buildQuery(b, query, snapshot != null)));
                 addSort(s, query);
                 return s;

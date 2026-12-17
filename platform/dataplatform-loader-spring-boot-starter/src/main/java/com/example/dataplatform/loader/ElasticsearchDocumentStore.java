@@ -2,12 +2,18 @@ package com.example.dataplatform.loader;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Clock;
 import java.util.Set;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.util.BinaryData;
 import co.elastic.clients.util.ContentType;
+import com.example.dataplatform.events.DocumentMetadata;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * {@link DocumentStore} backed by Elasticsearch.
@@ -47,16 +53,19 @@ public class ElasticsearchDocumentStore implements DocumentStore {
             "action_request_validation_exception");
 
     private final ElasticsearchClient client;
+    private final JsonMapper jsonMapper;
+    private final Clock clock;
 
-    public ElasticsearchDocumentStore(ElasticsearchClient client) {
+    public ElasticsearchDocumentStore(ElasticsearchClient client, JsonMapper jsonMapper, Clock clock) {
         this.client = client;
+        this.jsonMapper = jsonMapper;
+        this.clock = clock;
     }
 
     @Override
     public void upsert(String index, String id, Object document) {
-        Object body = document instanceof RawJson raw
-                ? BinaryData.of(raw.bytes(), ContentType.APPLICATION_JSON)
-                : document;
+        BinaryData body = BinaryData.of(jsonMapper.writeValueAsBytes(withMetadata(id, document)),
+                ContentType.APPLICATION_JSON);
         try {
             client.index(i -> i.index(index).id(id).document(body).requireAlias(true));
         }
@@ -66,6 +75,28 @@ public class ElasticsearchDocumentStore implements DocumentStore {
         catch (IOException ex) {
             throw new UncheckedIOException("Could not write document " + index + "/" + id, ex);
         }
+    }
+
+    /**
+     * The document as a JSON object, with the platform's own fields ({@link DocumentMetadata})
+     * set: they replace anything the source sent under that name.
+     */
+    ObjectNode withMetadata(String id, Object document) {
+        JsonNode tree;
+        try {
+            tree = document instanceof RawJson raw
+                    ? jsonMapper.readTree(raw.bytes())
+                    : jsonMapper.valueToTree(document);
+        }
+        catch (JacksonException ex) {
+            throw new UnprocessableEventException("Document " + id + " is not valid JSON: " + ex.getOriginalMessage());
+        }
+        if (!(tree instanceof ObjectNode object)) {
+            throw new UnprocessableEventException("Document " + id + " is not a JSON object");
+        }
+        object.putObject(DocumentMetadata.FIELD)
+                .put(DocumentMetadata.REFRESHED_AT, clock.instant().toString());
+        return object;
     }
 
     @Override

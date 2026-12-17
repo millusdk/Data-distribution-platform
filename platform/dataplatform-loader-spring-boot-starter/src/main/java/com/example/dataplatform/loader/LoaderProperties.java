@@ -67,6 +67,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                        events for the same entity processed at the same moment can, rarely,
  *                        store an older state. Turn it on for sources whose data must always
  *                        be correct; it overrides the listener's concurrency settings.
+ * @param refresh         the background refresh of stored documents, see {@link Refresh}
  */
 @ConfigurationProperties("dataplatform.loader")
 public record LoaderProperties(
@@ -79,7 +80,8 @@ public record LoaderProperties(
         @DefaultValue Http http,
         @DefaultValue Auth auth,
         String schema,
-        @DefaultValue("false") boolean sequential) {
+        @DefaultValue("false") boolean sequential,
+        @DefaultValue Refresh refresh) {
 
     public LoaderProperties {
         if (system == null || system.isBlank()) {
@@ -96,6 +98,7 @@ public record LoaderProperties(
         http = http != null ? http : Http.defaults();
         auth = auth != null ? auth : Auth.none();
         schema = blankToNull(schema);
+        refresh = refresh != null ? refresh : Refresh.defaults();
     }
 
     /** The queue this loader consumes: {@code dp.<system>.<entityType>}. */
@@ -163,6 +166,51 @@ public record LoaderProperties(
         }
     }
 
+    /**
+     * The background refresh: while the loader's queue is empty, the loader re-fetches the
+     * documents it stored longest ago, oldest first. A document whose entity no longer exists
+     * in the source is removed, so deletes whose event was lost are caught up with, and a
+     * document that holds an older state (see {@code sequential}) is corrected. The loader
+     * finds them by the hidden refresh time it stores in every document
+     * ({@link com.example.dataplatform.events.DocumentMetadata}).
+     * <p>
+     * Every {@code interval}, if no events wait in the queue, the loader puts refresh events
+     * for up to {@code batch-size} documents not refreshed for {@code min-age} on its own
+     * queue. They are processed like change events (retries, DLQ, {@code sequential}), and the
+     * next batch only follows once the queue is empty again, so real changes come first. At
+     * most {@code batch-size} documents per {@code interval} are refreshed: the defaults (100
+     * per minute, 144,000 a day) refresh an index of up to that size once a day.
+     *
+     * @param enabled   whether the background refresh runs
+     * @param interval  how often the loader checks whether to refresh a batch
+     * @param batchSize how many documents to refresh at most per {@code interval}
+     * @param minAge    documents refreshed more recently than this are left alone
+     */
+    public record Refresh(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("1m") Duration interval,
+            @DefaultValue("100") int batchSize,
+            @DefaultValue("1d") Duration minAge) {
+
+        public Refresh {
+            if (interval == null || interval.toMillis() < 1) {
+                throw new IllegalStateException(
+                        "Property 'dataplatform.loader.refresh.interval' must be positive, but is " + interval);
+            }
+            if (batchSize < 1) {
+                throw new IllegalStateException(
+                        "Property 'dataplatform.loader.refresh.batch-size' must be at least 1, but is " + batchSize);
+            }
+            if (minAge == null || minAge.isNegative()) {
+                throw new IllegalStateException(
+                        "Property 'dataplatform.loader.refresh.min-age' must not be negative, but is " + minAge);
+            }
+        }
+
+        public static Refresh defaults() {
+            return new Refresh(true, Duration.ofMinutes(1), 100, Duration.ofDays(1));
+        }
+    }
     /**
      * How {@link HttpJsonEntityLoader} calls the source system. A source that doesn't answer in
      * time fails the attempt, which is then retried like any other transient error, so a

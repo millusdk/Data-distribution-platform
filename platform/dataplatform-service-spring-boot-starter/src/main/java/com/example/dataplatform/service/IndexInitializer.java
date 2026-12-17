@@ -1,5 +1,6 @@
 package com.example.dataplatform.service;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -9,8 +10,12 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import co.elastic.clients.elasticsearch.indices.CreateIndexRequest;
+import com.example.dataplatform.events.DocumentMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.core.io.Resource;
@@ -28,6 +33,9 @@ import org.springframework.core.io.ResourceLoader;
  * <li>if it exists, the mapping is updated. Elasticsearch only accepts additive changes (new
  * fields); anything else fails the startup and needs a reindex into a new index.</li>
  * </ul>
+ * Both add the platform's own fields ({@link DocumentMetadata}) to the mapping, so the
+ * loader can store them even under a {@code strict} mapping. A definition doesn't declare
+ * them.
  */
 public class IndexInitializer implements InitializingBean {
 
@@ -74,13 +82,31 @@ public class IndexInitializer implements InitializingBean {
         }
         try (InputStream json = resource.getInputStream()) {
             return new CreateIndexRequest.Builder()
-                    .withJson(json)
+                    .withJson(withMetadataMapping(json, location))
                     .index(alias + "-000001")
                     .aliases(alias, a -> a.isWriteIndex(true))
                     .build();
         }
         catch (IOException ex) {
             throw new UncheckedIOException("Could not read index definition " + location, ex);
+        }
+    }
+
+    /**
+     * Adds the mapping of {@link DocumentMetadata#FIELD} to the definition. The loader writes
+     * that object into every document; services never read it.
+     */
+    static InputStream withMetadataMapping(InputStream json, String location) {
+        try {
+            ObjectNode definition = (ObjectNode) JsonMapper.shared().readTree(json);
+            ObjectNode properties = definition.withObjectProperty("mappings").withObjectProperty("properties");
+            properties.putObject(DocumentMetadata.FIELD)
+                    .putObject("properties")
+                    .putObject(DocumentMetadata.REFRESHED_AT).put("type", "date");
+            return new ByteArrayInputStream(JsonMapper.shared().writeValueAsBytes(definition));
+        }
+        catch (JacksonException | ClassCastException ex) {
+            throw new IllegalStateException("Index definition " + location + " is not a JSON object", ex);
         }
     }
 

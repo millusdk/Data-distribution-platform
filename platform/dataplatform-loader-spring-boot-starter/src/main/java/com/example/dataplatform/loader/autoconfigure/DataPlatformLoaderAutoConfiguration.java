@@ -2,22 +2,27 @@ package com.example.dataplatform.loader.autoconfigure;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Clock;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.events.Topology;
+import com.example.dataplatform.loader.BackgroundRefresh;
 import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.ChangeEventProcessor;
 import com.example.dataplatform.loader.DeadLetterPublisher;
 import com.example.dataplatform.loader.DocumentStore;
 import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
+import com.example.dataplatform.loader.ElasticsearchRefreshCandidates;
 import com.example.dataplatform.loader.EntityLoader;
+import com.example.dataplatform.loader.EntityRefresher;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.JsonSchemaDocumentValidator;
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.RefreshCandidates;
 import com.example.dataplatform.loader.SourceAuthentication;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,8 +69,8 @@ public class DataPlatformLoaderAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    DocumentStore dataPlatformDocumentStore(ElasticsearchClient client) {
-        return new ElasticsearchDocumentStore(client);
+    DocumentStore dataPlatformDocumentStore(ElasticsearchClient client, JsonMapper jsonMapper) {
+        return new ElasticsearchDocumentStore(client, jsonMapper, Clock.systemUTC());
     }
 
     /**
@@ -221,6 +226,29 @@ public class DataPlatformLoaderAutoConfiguration {
             }
             registrar.registerEndpoint(endpoint);
         };
+    }
+
+    /** Queues refreshes of entities; also the building block for refreshes triggered by hand. */
+    @Bean
+    @ConditionalOnMissingBean
+    EntityRefresher dataPlatformEntityRefresher(RabbitTemplate rabbitTemplate, JsonMapper jsonMapper,
+            LoaderProperties properties) {
+        return new EntityRefresher(rabbitTemplate, jsonMapper, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    RefreshCandidates dataPlatformRefreshCandidates(ElasticsearchClient client, LoaderProperties properties) {
+        return new ElasticsearchRefreshCandidates(client, properties.indexName());
+    }
+
+    /** Refreshes the oldest documents while the queue is empty, see {@link LoaderProperties.Refresh}. */
+    @Bean
+    @ConditionalOnProperty(prefix = "dataplatform.loader.refresh", name = "enabled", havingValue = "true",
+            matchIfMissing = true)
+    BackgroundRefresh dataPlatformBackgroundRefresh(RabbitTemplate rabbitTemplate, RefreshCandidates candidates,
+            EntityRefresher refresher, LoaderProperties properties) {
+        return new BackgroundRefresh(rabbitTemplate, candidates, refresher, properties, Clock.systemUTC());
     }
 
     /** Checks that the bootstrap created this loader's queues; stops the startup if not. */

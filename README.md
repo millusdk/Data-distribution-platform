@@ -213,6 +213,42 @@ dataplatform:
 RabbitMQ's exclusive consumers would need no queue argument, but quorum queues don't enforce
 them.
 
+### Background refresh
+
+Each loader keeps its index in line with the source by itself: while its queue is empty, it
+fetches again the documents it stored longest ago. A document whose entity no longer exists in
+the source (404 or 410) is removed. That covers a delete whose event was lost, which
+"republish all" in the source can't reach. A document that holds an older state is corrected.
+
+- Every document the loader stores gets a hidden field, `_dp.refreshedAt`: when the loader last
+  fetched it. The service starter adds `_dp` to the mapping of every index, also under
+  `dynamic: strict`, and leaves it out of everything it reads, so clients never see it. Source
+  data must not use a top-level field `_dp`: the loader replaces it.
+- Every `interval`, if no events wait in the queue, the loader puts refresh events for up to
+  `batch-size` documents not refreshed for `min-age` on its own queue, oldest first. They are
+  processed like change events (retries, DLQ, `sequential`), and the next batch only follows
+  once the queue is empty, so changes always come first.
+- The defaults refresh at most 100 documents a minute (144,000 a day), so an index of up to that
+  size is refreshed once a day; each refresh is one call to the source. Every replica runs the
+  job; when two queue the same batch, those documents are just fetched twice.
+
+```yaml
+dataplatform:
+  loader:
+    refresh:
+      enabled: true        # default
+      interval: 1m
+      batch-size: 100
+      min-age: 1d
+```
+
+To refresh entities on demand, for example from an admin endpoint of your own, inject the
+loader's `EntityRefresher` and call `refresher.refresh(List.of(id), "manual")`.
+
+**Deploy services before loaders** when moving to this version: until a service has added
+`_dp` to its index's mapping, a `strict` mapping rejects the loader's documents, and they go to
+the DLQ.
+
 ### Authenticating to the source system
 
 The configuration-only loader supports two ways to authenticate to the source system, set with
@@ -418,6 +454,10 @@ Each entity type exposes only the fields it chooses. To add filtering to a servi
 | `dataplatform.loader.auth.oauth2.ssl-bundle` | | SSL bundle (`spring.ssl.bundle.*`) with the client certificate for the token endpoint |
 | `dataplatform.loader.auth.oauth2.scopes` | (none) | Scopes to request |
 | `dataplatform.loader.sequential` | `false` | Process events strictly one at a time, across replicas too; needs a single active consumer on the queue (see [Processing events one at a time](#processing-events-one-at-a-time)) |
+| `dataplatform.loader.refresh.enabled` | `true` | Refresh the oldest documents while the queue is empty (see [Background refresh](#background-refresh)) |
+| `dataplatform.loader.refresh.interval` | `1m` | How often the loader checks whether to refresh a batch |
+| `dataplatform.loader.refresh.batch-size` | `100` | Documents refreshed at most per interval |
+| `dataplatform.loader.refresh.min-age` | `1d` | Documents refreshed more recently are left alone |
 | `dataplatform.loader.schema` | (none) | JSON Schema every fetched document must match; others are dead-lettered (see [Validating documents](#validating-documents-against-a-json-schema)) |
 | `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
 | `dataplatform.service.default-page-size` | `20` | Default page size |

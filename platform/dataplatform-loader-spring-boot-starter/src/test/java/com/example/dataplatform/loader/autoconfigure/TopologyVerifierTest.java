@@ -25,7 +25,7 @@ class TopologyVerifierTest {
 
     private final RabbitOperations rabbit = mock(RabbitOperations.class);
     private final TopologyVerifier verifier = new TopologyVerifier(rabbit,
-            new LoaderProperties("example", "product", null, null, false, null, null, null, null, false));
+            new LoaderProperties("example", "product", null, null, false, null, null, null, null, false, null));
 
     @Test
     void existingQueuesPass() {

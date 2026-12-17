@@ -46,7 +46,7 @@ agree on it.
 |---|---|---|
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent` and the `Topology` naming conventions. The contract for publishers. |
 | `platform/dataplatform-opentelemetry` | Spring library | OpenTelemetry for loaders and services (both starters depend on it): OTLP export of metrics and traces, off until an endpoint is configured (`ExportDefaults`), and Elasticsearch client calls as spans (`ElasticsearchTracingAutoConfiguration`) |
-| `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
+| `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, listener on its queue (whose existence it checks on startup), retries and dead-lettering |
 | `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search straight from the client's `SearchArguments`), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
 | `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
@@ -91,8 +91,8 @@ agree on it.
   Other 400 responses concern the index rather than the document, such as an alias without a
   write index during a reindex, or a closed index. Those are retried like any other transient
   failure.
-- **Missing index.** Writes require the index alias to exist, so a loader that runs before its
-  service never creates an index with a guessed mapping. The write fails and is retried.
+- **Missing index.** Writes require the index alias to exist, so a loader never creates an index
+  with a guessed mapping when the index hasn't been created yet. The write fails and is retried.
 - **Failures.** Transient errors (source or Elasticsearch down, index missing) are retried by
   the broker, with the delayed retry of RabbitMQ 4.3 quorum queues. The loader rejects the
   message (`basic.reject` with requeue), and the queue holds it for `n × base-delay` (capped at

@@ -140,5 +140,7 @@ class LoaderPropertiesTest {
     @Test
     void invalidNamesAreRejected() {
         assertThat(rejection("system", "crm", "entity-type", "Customer!")).contains("Customer!");
+        // Not lower-cased: events would still name the entity type as written
+        assertThat(rejection("system", "crm", "entity-type", "Customer")).contains("Customer");
     }
 }

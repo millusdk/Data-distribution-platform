@@ -16,10 +16,16 @@ import org.springframework.graphql.execution.ErrorType;
  * Translates exceptions into GraphQL errors without exposing internals to (possibly external)
  * clients.
  * <p>
- * Only an {@link InvalidQueryException} reaches the client with its message, as a bad request.
- * Any other exception, also a plain {@link IllegalArgumentException} from a library or a bug,
- * is left to Spring for GraphQL's default handling: logged as an error with its stack trace and
- * reported to the client as {@code INTERNAL_ERROR} without details.
+ * <ul>
+ * <li>{@link InvalidQueryException}: reaches the client with its message, as a bad request.</li>
+ * <li>{@link SearchTimeoutException}: logged as a warning; the client gets a fixed message that
+ * asks it to narrow the search down.</li>
+ * <li>A failure of the storage layer (an Elasticsearch error or an I/O error): logged as an
+ * error; the client gets a fixed message that the data is temporarily unavailable.</li>
+ * <li>Any other exception, also a plain {@link IllegalArgumentException} from a library or a
+ * bug: left to Spring for GraphQL's default handling, which logs it as an error with its stack
+ * trace and reports it to the client as {@code INTERNAL_ERROR} without details.</li>
+ * </ul>
  */
 public class DataPlatformExceptionResolver extends DataFetcherExceptionResolverAdapter {
 

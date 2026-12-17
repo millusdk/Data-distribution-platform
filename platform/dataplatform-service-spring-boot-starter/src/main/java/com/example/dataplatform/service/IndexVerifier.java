@@ -43,7 +43,7 @@ import org.slf4j.LoggerFactory;
  * {@code dataplatform.service.index-check-timeout} before the startup fails. A missing index or
  * field fails at once: waiting doesn't fix it.
  */
-public class IndexVerifier {
+class IndexVerifier {
 
     private static final Logger log = LoggerFactory.getLogger(IndexVerifier.class);
 
@@ -59,7 +59,7 @@ public class IndexVerifier {
     /** Alias to the mapping of each physical index it points to, for the indexes checked so far. */
     private final Map<String, Map<String, TypeMapping>> mappings = new LinkedHashMap<>();
 
-    public IndexVerifier(ElasticsearchClient client, ServiceProperties properties) {
+    IndexVerifier(ElasticsearchClient client, ServiceProperties properties) {
         this(client, properties, Duration.ofSeconds(1));
     }
 

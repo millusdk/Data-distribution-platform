@@ -57,7 +57,6 @@ public class DataPlatformLoaderAutoConfiguration {
     private static final Logger log = LoggerFactory.getLogger(DataPlatformLoaderAutoConfiguration.class);
 
     @Bean
-    @ConditionalOnMissingBean
     DocumentStore dataPlatformDocumentStore(ElasticsearchClient client, JsonMapper jsonMapper,
             LoaderProperties properties) {
         return new ElasticsearchDocumentStore(client, properties.indexName(), jsonMapper, Clock.systemUTC());
@@ -70,8 +69,7 @@ public class DataPlatformLoaderAutoConfiguration {
      * {@link LoaderSetupCheck} refuses a {@code source-url} next to a loader bean.
      */
     @Bean
-    @ConditionalOnMissingBean
-    ChangeEventProcessor changeEventProcessor(LoaderProperties properties, EntityLoader<?> loader,
+    ChangeEventProcessor dataPlatformChangeEventProcessor(LoaderProperties properties, EntityLoader<?> loader,
             JsonMapper jsonMapper, DocumentStore store, DocumentValidator validator) {
         LoaderProperties.Retry retry = properties.retry();
         log.info("Loading {} of system '{}' from queue {} into index {} ({} retries, {} to {} apart)",
@@ -110,7 +108,6 @@ public class DataPlatformLoaderAutoConfiguration {
      * which {@link PublisherConfirmDefaults} turns on and {@link LoaderSetupCheck} checks.
      */
     @Bean
-    @ConditionalOnMissingBean
     DeadLetterPublisher dataPlatformDeadLetterPublisher(ConnectionFactory connectionFactory,
             LoaderProperties properties) {
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
@@ -119,8 +116,7 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean
-    ChangeEventMessageListener changeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
+    ChangeEventMessageListener dataPlatformChangeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
             LoaderProperties properties, DeadLetterPublisher deadLetters,
             ObjectProvider<ObservationRegistry> observations) {
         return new ChangeEventMessageListener(jsonMapper, processor, properties, deadLetters,
@@ -157,14 +153,12 @@ public class DataPlatformLoaderAutoConfiguration {
 
     /** Queues refreshes of entities; also the building block for refreshes triggered by hand. */
     @Bean
-    @ConditionalOnMissingBean
     EntityRefresher dataPlatformEntityRefresher(RabbitTemplate rabbitTemplate, JsonMapper jsonMapper,
             LoaderProperties properties) {
         return new EntityRefresher(rabbitTemplate, jsonMapper, properties);
     }
 
     @Bean
-    @ConditionalOnMissingBean
     RefreshCandidates dataPlatformRefreshCandidates(ElasticsearchClient client, LoaderProperties properties) {
         return new ElasticsearchRefreshCandidates(client, properties.indexName());
     }

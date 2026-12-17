@@ -34,7 +34,7 @@ class LoaderSelectionTest {
         HttpJsonEntityLoader loader = HttpSourceConfiguration.httpLoader(properties, RestClient.builder(),
                 ClientHttpRequestFactoryBuilder.detect(), HttpClientSettings.defaults(), null, jsonMapper);
 
-        assertThat(configuration.changeEventProcessor(properties, loader, jsonMapper, mock(DocumentStore.class),
+        assertThat(configuration.dataPlatformChangeEventProcessor(properties, loader, jsonMapper, mock(DocumentStore.class),
                 DocumentValidator.NONE)).isNotNull();
     }
 
@@ -42,7 +42,7 @@ class LoaderSelectionTest {
     void aCustomLoaderIsUsedWithoutSourceUrl() {
         EntityLoader<?> custom = id -> Optional.empty();
 
-        assertThat(configuration.changeEventProcessor(properties(null), custom, jsonMapper,
+        assertThat(configuration.dataPlatformChangeEventProcessor(properties(null), custom, jsonMapper,
                 mock(DocumentStore.class), DocumentValidator.NONE)).isNotNull();
     }
 

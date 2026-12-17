@@ -2,9 +2,9 @@ package com.example.dataplatform.events;
 
 /**
  * Fields the platform keeps in every stored document, next to the source's data. They live
- * under one object, {@value #FIELD}, which the service starter maps in every index and leaves
- * out of everything it reads, so clients never see it. Source data must not use a top-level
- * field with that name: the loader overwrites it.
+ * under one object, {@value #FIELD}, which every index definition maps (the service checks it
+ * on startup). The service starter leaves it out of everything it reads, so clients never see
+ * it. Source data must not use a top-level field with that name: the loader overwrites it.
  */
 public final class DocumentMetadata {
 

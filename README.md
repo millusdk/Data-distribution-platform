@@ -148,6 +148,10 @@ http://localhost:9200 (try `/dp-example-product/_search`).
        source-url: http://crm.internal/api/customers/{id}
    ```
 
+   `system` and `entity-type` are lowercase letters, digits, `-` and `_`, and the events must use
+   the same `entityType`: the loader refuses any other spelling at startup, and dead-letters
+   events whose `entityType` differs.
+
    The loader consumes queue `dp.crm.customer` and writes to index `dp-crm-customer`. It doesn't
    know the structure of the data: it stores the JSON as it comes, under the event's `entityId`
    as document id. Each further entity type gets
@@ -410,9 +414,6 @@ dataplatform:
 To refresh entities on demand, for example from an admin endpoint of your own, inject the
 loader's `EntityRefresher` and call `refresher.refresh(List.of(id), "manual")`.
 
-**Map `_dp` before deploying loaders** of this version: until the index maps `_dp`, a `strict`
-mapping rejects the loader's documents, and they go to the DLQ.
-
 ### Authenticating to the source system
 
 The configuration-only loader supports two ways to authenticate to the source system, set with
@@ -657,6 +658,30 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    that tells the client what to change. Any other exception, also a plain
    `IllegalArgumentException`, is logged as an error with its stack trace and reaches the client
    as `INTERNAL_ERROR` without details, so library internals never leak.
+
+## What an application can add
+
+The starters set up everything else themselves, and an application can't replace those parts
+with beans of its own. If a loader or service needs something else, ask the platform team, so
+that every loader and service keeps the same retries, dead-lettering, checks and limits.
+
+A loader can:
+
+- provide one `EntityLoader<T>` bean instead of a `source-url`, for a source that needs code
+  (see [Adding a new internal system](#adding-a-new-internal-system));
+- provide a `DocumentValidator` bean instead of a `schema`, to check documents in another way
+  (see [Validating documents against a JSON Schema](#validating-documents-against-a-json-schema));
+- inject `EntityRefresher` to refresh entities on demand (see
+  [Background refresh](#background-refresh)).
+
+A service can:
+
+- declare `QueryFields` beans, and create its `DocumentRepository` beans with
+  `DocumentRepositoryFactory` (see [Searching](#searching));
+- build a `DocumentQuery` of its own and throw `InvalidQueryException` for input checks of its
+  own;
+- provide a graphql-java `MaxQueryDepthInstrumentation` or a `QueryCostInstrumentation` bean,
+  to replace the starter's depth or cost limit (see [Query limits](#query-limits)).
 
 ## Building and testing
 

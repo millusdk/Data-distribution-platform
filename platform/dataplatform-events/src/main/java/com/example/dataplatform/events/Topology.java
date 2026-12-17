@@ -1,6 +1,5 @@
 package com.example.dataplatform.events;
 
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
@@ -13,6 +12,9 @@ import java.util.regex.Pattern;
  *   dead letters      dp.&lt;system&gt;.dlx (direct)
  *     └─ queue        dp.&lt;system&gt;.&lt;entityType&gt;.dlq
  * </pre>
+ *
+ * System and entity type names must already be in this form (lowercase letters, digits,
+ * {@code -} and {@code _}); anything else is rejected, not converted.
  */
 public final class Topology {
 
@@ -55,11 +57,13 @@ public final class Topology {
         if (value == null) {
             throw new IllegalArgumentException("Name must not be null");
         }
-        String normalized = value.trim().toLowerCase(Locale.ROOT);
-        if (!VALID_NAME.matcher(normalized).matches()) {
+        // Checked, not converted: a name is used as written elsewhere too (e.g. the entityType of
+        // an event), so "Product" here and "product" there must not quietly meet
+        if (!VALID_NAME.matcher(value).matches()) {
             throw new IllegalArgumentException(
-                    "Invalid name '" + value + "': use lowercase letters, digits, '-' and '_'");
+                    "Invalid name '" + value + "': use lowercase letters, digits, '-' and '_', starting with a "
+                    + "letter or digit");
         }
-        return normalized;
+        return value;
     }
 }

@@ -4,8 +4,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Write side of the storage layer, as seen by the loaders: the documents of the one index this
- * loader writes to. Loaders never create indexes or mappings: those belong to the service that
- * reads the index.
+ * loader writes to. Loaders never create indexes or mappings: indexes are created outside the
+ * applications, and the service that reads the index checks its mapping.
  */
 public interface DocumentStore {
 

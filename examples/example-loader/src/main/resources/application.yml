@@ -26,7 +26,7 @@ dataplatform:
     entity-type: product
     # GET returns the product as JSON (stored as is); 404 means it no longer exists
     source-url: ${example.system.base-url}/api/products/{id}
-    # index: dp-example-product   # the default; the index is created by example-service
+    # index: dp-example-product   # the default; the index comes from infra/elasticsearch/indexes
     # Documents that don't match the schema are dead-lettered instead of stored; the stored
     # version stays. Only fields required there may be non-null (!) in example-service's schema.
     schema: classpath:schemas/product.schema.json

@@ -7,7 +7,6 @@ import java.util.Set;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.service.DataPlatformExceptionResolver;
 import com.example.dataplatform.service.DocumentRepositoryFactory;
-import com.example.dataplatform.service.IndexVerifier;
 import com.example.dataplatform.service.QueryCostInstrumentation;
 import com.example.dataplatform.service.QueryDepthInstrumentation;
 import com.example.dataplatform.service.ServiceProperties;
@@ -43,23 +42,16 @@ public class DataPlatformServiceAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(DataPlatformServiceAutoConfiguration.class);
 
+    /** Creates the repositories, checking each index on the way (see {@link DocumentRepositoryFactory}). */
     @Bean
-    @ConditionalOnMissingBean
-    DocumentRepositoryFactory documentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties,
-            IndexVerifier indexVerifier, SearchArgumentParser searchArgumentParser) {
-        return new DocumentRepositoryFactory(client, properties, indexVerifier, searchArgumentParser);
+    DocumentRepositoryFactory dataPlatformDocumentRepositoryFactory(ElasticsearchClient client,
+            ServiceProperties properties, SearchArgumentParser searchArgumentParser) {
+        return new DocumentRepositoryFactory(client, properties, searchArgumentParser);
     }
 
     @Bean
-    @ConditionalOnMissingBean
-    SearchArgumentParser searchArgumentParser(ServiceProperties properties) {
+    SearchArgumentParser dataPlatformSearchArgumentParser(ServiceProperties properties) {
         return new SearchArgumentParser(properties);
-    }
-
-    @Bean
-    @ConditionalOnMissingBean
-    IndexVerifier dataPlatformIndexVerifier(ElasticsearchClient client, ServiceProperties properties) {
-        return new IndexVerifier(client, properties);
     }
 
     @Bean
@@ -89,21 +81,20 @@ public class DataPlatformServiceAutoConfiguration {
     }
 
     @Bean
-    @ConditionalOnMissingBean
     DataPlatformExceptionResolver dataPlatformExceptionResolver() {
         return new DataPlatformExceptionResolver();
     }
 
     @Bean
     @ConditionalOnMissingBean(MaxQueryDepthInstrumentation.class)
-    QueryDepthInstrumentation queryDepthInstrumentation(ServiceProperties properties) {
+    QueryDepthInstrumentation dataPlatformQueryDepthInstrumentation(ServiceProperties properties) {
         return new QueryDepthInstrumentation(properties);
     }
 
     /** Rejects operations with too many top-level fields or a too high estimated cost. */
     @Bean
     @ConditionalOnMissingBean
-    QueryCostInstrumentation queryCostInstrumentation(ServiceProperties properties) {
+    QueryCostInstrumentation dataPlatformQueryCostInstrumentation(ServiceProperties properties) {
         return new QueryCostInstrumentation(properties);
     }
 }

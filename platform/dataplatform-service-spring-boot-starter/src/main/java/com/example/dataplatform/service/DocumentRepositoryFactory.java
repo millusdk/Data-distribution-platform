@@ -31,7 +31,12 @@ public class DocumentRepositoryFactory {
     private final SearchArgumentParser arguments;
 
     public DocumentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties,
-            IndexVerifier verifier, SearchArgumentParser arguments) {
+            SearchArgumentParser arguments) {
+        this(client, properties, new IndexVerifier(client, properties), arguments);
+    }
+
+    DocumentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties, IndexVerifier verifier,
+            SearchArgumentParser arguments) {
         this.client = client;
         this.properties = properties;
         this.verifier = verifier;

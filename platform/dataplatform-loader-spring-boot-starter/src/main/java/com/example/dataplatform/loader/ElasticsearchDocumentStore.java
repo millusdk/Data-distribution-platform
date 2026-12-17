@@ -16,10 +16,11 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * {@link DocumentStore} backed by Elasticsearch.
  * <p>
- * Documents are written through the index alias ({@code dp-<system>-<entityType>}), which the
- * service owning the index creates together with its mapping. Writes require the alias to
- * exist, so a loader that runs before its service never creates an index with a guessed
- * (dynamic) mapping; the write fails and the event is retried.
+ * Documents are written through the index alias ({@code dp-<system>-<entityType>}). Indexes are
+ * created outside the applications, with their mappings (by the hosting provider; locally by the
+ * {@code elasticsearch-bootstrap} container). Writes require the alias to exist, so a loader
+ * never creates an index with a guessed (dynamic) mapping: while the index is missing, the write
+ * fails and the event is retried.
  * <p>
  * Writes are unconditional: the loader always stores what the internal system returned.
  * <p>
@@ -111,14 +112,15 @@ public class ElasticsearchDocumentStore implements DocumentStore {
     static RuntimeException translateWriteFailure(ElasticsearchException ex, String index, String id) {
         String type = errorType(ex);
         if (DOCUMENT_ERRORS.contains(type)) {
-            // Retrying cannot help: dead-letter it, and replay it once the service has updated
-            // the mapping (or the source has fixed the data)
+            // Retrying cannot help: dead-letter it, and replay it once the index definition has
+            // been updated (or the source has fixed the data)
             return new UnprocessableEventException("Elasticsearch rejected the document " + index + "/" + id
                     + ": " + reason(ex), ex);
         }
         if (isMissingIndex(ex)) {
-            return new IllegalStateException("Index alias " + index + " does not exist yet. It is created by "
-                    + "the service that owns the index; is that service running?", ex);
+            return new IllegalStateException("Index alias " + index + " does not exist yet. Indexes are created "
+                    + "outside the applications, by the hosting provider (locally by the elasticsearch-bootstrap "
+                    + "container from infra/elasticsearch/indexes); has it been created?", ex);
         }
         return new IllegalStateException("Could not write document " + index + "/" + id + " (status "
                 + ex.status() + (type != null ? ", " + type : "") + "): " + reason(ex), ex);

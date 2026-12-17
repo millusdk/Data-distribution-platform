@@ -4,9 +4,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A filter on documents, independent of GraphQL and of the storage layer. Services build it
- * from the client's arguments with {@link SearchArgumentParser}; the repository translates it
- * to the storage layer's query language ({@link ElasticsearchFilters}). Clients therefore
+ * A filter on documents, independent of GraphQL and of the storage layer. The repository builds
+ * it from the client's arguments with {@link SearchArgumentParser}, and translates it to the
+ * storage layer's query language ({@link ElasticsearchFilters}). Clients therefore
  * never depend on Elasticsearch or its version.
  * <p>
  * Field names in the leaf filters are storage paths (e.g. {@code name.keyword}), resolved

@@ -32,8 +32,9 @@ public class ElasticsearchTracingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(ElasticsearchTransport.class)
-    Rest5ClientTransport tracedRestClientTransport(Rest5Client restClient, ObjectProvider<JsonpMapper> jsonpMapper,
-            ObjectProvider<Rest5ClientOptions> options, OpenTelemetry openTelemetry) {
+    Rest5ClientTransport dataPlatformElasticsearchTransport(Rest5Client restClient,
+            ObjectProvider<JsonpMapper> jsonpMapper, ObjectProvider<Rest5ClientOptions> options,
+            OpenTelemetry openTelemetry) {
         return new Rest5ClientTransport(restClient, jsonpMapper.getObject(), options.getIfAvailable(),
                 new OpenTelemetryForElasticsearch(openTelemetry, false));
     }

@@ -90,7 +90,9 @@ input TextFilter {
 
 "Conditions on a decimal number."
 input FloatFilter {
+    "Equal to."
     eq: Float
+    "Equal to one of the values."
     in: [Float!]
     "Greater than."
     gt: Float
@@ -106,7 +108,9 @@ input FloatFilter {
 
 "Conditions on a whole number."
 input IntFilter {
+    "Equal to."
     eq: Int
+    "Equal to one of the values."
     in: [Int!]
     "Greater than."
     gt: Int
@@ -122,6 +126,7 @@ input IntFilter {
 
 "Conditions on a date-time. Values are ISO-8601 dates (2026-12-16) or date-times with an offset (2026-12-16T10:15:30Z)."
 input DateTimeFilter {
+    "At exactly this time."
     eq: String
     "After."
     gt: String
@@ -137,6 +142,7 @@ input DateTimeFilter {
 
 "Conditions on a boolean."
 input BooleanFilter {
+    "Equal to."
     eq: Boolean
     "Has a value (true) or has none (false)."
     exists: Boolean

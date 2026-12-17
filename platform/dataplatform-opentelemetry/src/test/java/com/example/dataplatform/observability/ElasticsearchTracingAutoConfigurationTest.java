@@ -21,7 +21,7 @@ class ElasticsearchTracingAutoConfigurationTest {
     void theElasticsearchClientReportsToTheApplicationsOpenTelemetry() {
         runner.withBean(OpenTelemetry.class, OpenTelemetry::noop).run(context -> {
             assertThat(context).hasSingleBean(ElasticsearchTransport.class);
-            assertThat(context).hasBean("tracedRestClientTransport");
+            assertThat(context).hasBean("dataPlatformElasticsearchTransport");
         });
     }
 
@@ -29,7 +29,7 @@ class ElasticsearchTracingAutoConfigurationTest {
     void withoutOpenTelemetrySpringBootsTransportIsUsed() {
         runner.run(context -> {
             assertThat(context).hasSingleBean(ElasticsearchTransport.class);
-            assertThat(context).doesNotHaveBean("tracedRestClientTransport");
+            assertThat(context).doesNotHaveBean("dataPlatformElasticsearchTransport");
         });
     }
 }

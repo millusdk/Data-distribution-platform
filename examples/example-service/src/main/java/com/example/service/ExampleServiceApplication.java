@@ -18,8 +18,8 @@ public class ExampleServiceApplication {
     /**
      * What clients may filter and sort products on, and where it is stored (see
      * infra/elasticsearch/indexes/dp-example-product-000001.json; checked against the index on
-     * startup). The service starter generates ProductFilter, ProductSort and ProductSortField
-     * from it, which product.graphqls uses.
+     * startup). The service starter generates ProductPage, ProductFilter, ProductSort and
+     * ProductSortField from it, which product.graphqls uses.
      */
     @Bean
     QueryFields productFields() {

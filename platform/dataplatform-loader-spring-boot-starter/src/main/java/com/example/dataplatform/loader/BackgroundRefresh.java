@@ -1,7 +1,7 @@
 package com.example.dataplatform.loader;
 
-import java.time.Duration;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
@@ -108,8 +108,7 @@ public class BackgroundRefresh implements SmartLifecycle {
         // The first run waits one to two intervals, so replicas started together spread out
         schedule.start(interval.plusMillis(ThreadLocalRandom.current().nextLong(interval.toMillis())), interval);
         log.info("Background refresh of {} every {}: up to {} document(s) not refreshed for {}",
-                properties.entityType(), properties.refresh().interval(), properties.refresh().batchSize(),
-                properties.refresh().minAge());
+                properties.entityType(), interval, properties.refresh().batchSize(), properties.refresh().minAge());
     }
 
     @Override

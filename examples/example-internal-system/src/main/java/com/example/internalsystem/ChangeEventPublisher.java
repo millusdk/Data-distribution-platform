@@ -29,7 +29,7 @@ public class ChangeEventPublisher {
     private final String system;
 
     public ChangeEventPublisher(RabbitTemplate rabbitTemplate, JsonMapper jsonMapper,
-            @Value("${dataplatform.system}") String system) {
+            @Value("${example.system.name}") String system) {
         this.rabbitTemplate = rabbitTemplate;
         this.jsonMapper = jsonMapper;
         this.system = system;

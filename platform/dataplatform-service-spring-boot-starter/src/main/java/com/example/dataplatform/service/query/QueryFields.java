@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 /**
  * The fields of one entity type that clients may filter and sort on, with their type and
  * where they are stored. Only these fields can be used, so clients can never reach fields
- * that are not meant for it.
+ * that are not meant for them.
  *
  * <pre>{@code
  * @Bean
@@ -27,10 +27,10 @@ import java.util.regex.Pattern;
  * }
  * }</pre>
  *
- * Declared as a bean, the service starter generates the GraphQL types for
- * it ({@link QuerySchema}): the result type {@code ProductPage}, the filter input
- * {@code ProductFilter} (a field
- * {@code updatedAt} appears as {@code updatedAt: DateTimeFilter}), the sort enum
+ * Declared as a bean, the service starter generates the GraphQL types for it
+ * ({@link QuerySchema}): the result type {@code ProductPage}, the filter input
+ * {@code ProductFilter} (a field {@code updatedAt} appears as
+ * {@code updatedAt: DateTimeFilter}), the sort enum
  * {@code ProductSortField} (with {@code UPDATED_AT}) and the sort input {@code ProductSort}.
  * The schema files only refer to them, so the schema and the fields can't drift apart.
  */

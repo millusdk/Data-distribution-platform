@@ -173,7 +173,8 @@ public class QueryCostInstrumentation extends SimplePerformantInstrumentation {
     /** Whether the field has a data fetcher of its own, rather than being read from its parent. */
     private static boolean isFetched(QueryVisitorFieldEnvironment env) {
         GraphQLFieldDefinition field = env.getFieldDefinition();
-        FieldCoordinates coordinates = FieldCoordinates.coordinates(env.getFieldsContainer().getName(), field.getName());
+        FieldCoordinates coordinates = FieldCoordinates.coordinates(env.getFieldsContainer().getName(),
+                field.getName());
         DataFetcher<?> fetcher = env.getSchema().getCodeRegistry().getDataFetcher(coordinates, field);
         return !(fetcher instanceof TrivialDataFetcher);
     }

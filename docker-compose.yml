@@ -87,7 +87,7 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-      # The index the loader writes to must exist, or Elasticsearch would create it unmapped
+      # The loader writes only to an existing index alias; until it exists, writes fail and retry
       elasticsearch-bootstrap:
         condition: service_completed_successfully
 

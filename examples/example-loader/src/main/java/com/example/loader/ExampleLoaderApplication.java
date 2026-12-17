@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * Loader for the example system. There is no code per entity type: each type is configured
+ * Loader for the products of the example system. It has no code: the entity type is configured
  * with the URL it is fetched from (see application.yml), and the JSON the internal system
  * returns is stored as is.
  */

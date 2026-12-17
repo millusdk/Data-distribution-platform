@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.time.Clock;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
-import io.micrometer.observation.ObservationRegistry;
 import com.example.dataplatform.loader.BackgroundRefresh;
 import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.ChangeEventProcessor;
@@ -14,13 +13,14 @@ import com.example.dataplatform.loader.DocumentStore;
 import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
 import com.example.dataplatform.loader.ElasticsearchRefreshCandidates;
-import com.example.dataplatform.loader.QueueDepthGauges;
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.EntityRefresher;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.JsonSchemaDocumentValidator;
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.QueueDepthGauges;
 import com.example.dataplatform.loader.RefreshCandidates;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
@@ -116,8 +116,8 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     @Bean
-    ChangeEventMessageListener dataPlatformChangeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
-            LoaderProperties properties, DeadLetterPublisher deadLetters,
+    ChangeEventMessageListener dataPlatformChangeEventMessageListener(JsonMapper jsonMapper,
+            ChangeEventProcessor processor, LoaderProperties properties, DeadLetterPublisher deadLetters,
             ObjectProvider<ObservationRegistry> observations) {
         return new ChangeEventMessageListener(jsonMapper, processor, properties, deadLetters,
                 observations.getIfAvailable(() -> ObservationRegistry.NOOP));

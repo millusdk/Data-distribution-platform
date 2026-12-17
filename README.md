@@ -9,14 +9,19 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, the consistency
 ```
 platform/
   dataplatform-events                        ChangeEvent contract + topology naming
+  dataplatform-opentelemetry                 metrics and traces (OTLP), used by both starters
   dataplatform-loader-spring-boot-starter    shared loader functionality
   dataplatform-service-spring-boot-starter   shared GraphQL service functionality
 examples/
   example-internal-system   :8081   stand-in internal system (REST + publishes events)
-  example-loader            :8082   loads products into Elasticsearch (one entity type, configuration only)
+  example-loader            :8082   loads products into Elasticsearch (configuration only)
   example-service           :8080   GraphQL API over the products
+infra/
+  rabbitmq/                  RabbitMQ topology (definitions), imported by the local broker
+  elasticsearch/             index definitions, created locally by elasticsearch-bootstrap
 build-logic/                 Gradle convention plugins (Groovy DSL)
 docker-compose.yml           RabbitMQ + Elasticsearch (+ example apps with profile "examples")
+docker-compose.observability.yml   Grafana, Tempo and Prometheus for the local stack
 ```
 
 ## Quick start
@@ -154,10 +159,9 @@ http://localhost:9200 (try `/dp-example-product/_search`).
 
    The loader consumes queue `dp.crm.customer` and writes to index `dp-crm-customer`. It doesn't
    know the structure of the data: it stores the JSON as it comes, under the event's `entityId`
-   as document id. Each further entity type gets
-   its own loader deployment, which can be the same application with different configuration.
-   For a source that needs code (several calls, authentication, not HTTP), provide one
-   `EntityLoader<T>` bean instead of a `source-url`.
+   as document id. Each further entity type gets its own loader deployment, which can be the
+   same application with different configuration. For a source that needs code (several calls,
+   authentication, not HTTP), provide one `EntityLoader<T>` bean instead of a `source-url`.
 4. **Service.** Create a Spring Boot app that depends on `dataplatform-service-spring-boot-starter`.
    - Write the index definition (aliases, settings and mappings) and hand it to the hosting
      provider, who creates the index before the service is deployed; add it to
@@ -227,7 +231,7 @@ can change on live queues). If they differ from the loader's settings, nothing i
 loader dead-letters a message itself, with the error in its headers, once it has failed
 `max-retries` + 1 times, and a lower broker delivery limit dead-letters it earlier without
 those headers. Single active consumer for a sequential loader is the exception: without it,
-replicas process events in parallel. 
+replicas process events in parallel.
 
 The loader publishes its own dead letters straight to the DLQ and waits for RabbitMQ to
 confirm each one before it acknowledges the original, so the dead-letter exchange and its
@@ -235,14 +239,19 @@ binding are only needed for RabbitMQ's own dead-lettering (the delivery limit). 
 starter turns on correlated publisher confirms and publisher returns for the loader's
 connection; don't set `spring.rabbitmq.publisher-confirm-type` to `simple`.
 
-The example loader has a test (`RabbitTopologyDefinitionsTest`) that compares `topology.json` with its configuration at build time; a loader of your own can copy it.
+The example loader has a test (`RabbitTopologyDefinitionsTest`) that compares `topology.json`
+with its configuration at build time; a loader of your own can copy it.
 
 **Loaders don't create the topology.** At startup, a loader checks that its queue and
 dead-letter queue exist, and stops with an error naming the missing queue if not. It doesn't
-check how they are configured: those settings may be policies, which a loader can't see. Internal systems don't declare anything
-either: they publish to `dp.<sys>.changes`. Every local setup
-runs RabbitMQ from Compose, which imports the bootstrap; a test against a bare broker imports
-its own definitions first, as the loader starter's `LoaderIT` does.
+check how they are configured: those settings may be policies, which a loader can't see.
+Internal systems don't declare anything either: they publish to `dp.<sys>.changes`. Every local
+setup runs RabbitMQ from Compose, which imports the bootstrap; a test against a bare broker
+imports its own definitions first, as the loader starter's `LoaderIT` does.
+
+Importing leaves existing queues as they are, so after changing `topology.json`, recreate the
+local queues (`docker compose down -v`, or delete them in the management UI and restart the
+broker).
 
 ### Elasticsearch indexes
 
@@ -570,30 +579,11 @@ starter translates filters to Elasticsearch queries in one place (`Elasticsearch
   message. A search that runs longer than `search-timeout` is stopped and reported as an error,
   never as an incomplete page.
 
-## Query limits
-
-Besides the depth limit, every service rejects operations that would be too expensive, before
-they run:
-
-- **Top-level fields:** at most `max-root-fields` (aliases included), so one request can't run the
-  same search hundreds of times.
-- **Estimated cost:** at most `max-query-cost`. The starter derives the cost from the service's
-  own schema, with no code per data model. A field read from the loaded document costs 1, and a
-  field that is fetched by code of its own (`@QueryMapping`, `@SchemaMapping`, `@BatchMapping`)
-  costs 10. A list multiplies the cost of what it contains by how many items it can return: its
-  `size` argument, or that of the field returning its page (`items` in `products(size: 50)`), or
-  `max-page-size` for a fetched list without one. For example,
-  `products(size: 100) { items { id name price } pageInfo { hasNext } }` costs 313, and a full
-  page of the example's products with all fields about 520.
-- **Tuning:** put `@cost(weight: n)` on a field in the schema to override its own cost, for
-  example for a field whose fetch is particularly expensive. Set
-  `logging.level.com.example.dataplatform.service.QueryCostInstrumentation=DEBUG` to log the cost
-  of each operation.
-
-Schema introspection (GraphiQL, IDEs, code generators) is exempt from the depth and cost limits.
+### Adding search to a service
 
 Each entity type exposes only the fields it chooses. They are declared once, in Java, and the
-service starter generates the GraphQL types for them. To add filtering to a service:
+service starter generates the GraphQL types for them. To add searching, filtering and sorting to
+a service:
 
 1. Declare the fields as a `QueryFields` bean, named after the GraphQL type, with their storage
    paths. A description becomes the field's description in the schema:
@@ -652,12 +642,35 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    A service with several entity types declares one `QueryFields` bean per type; inject them by
    bean name (`QueryFields productFields`).
 
-   **Errors.** Clients see an error's message only for an `InvalidQueryException`, reported
-   as `BAD_REQUEST`; the starter uses it for invalid filters, sorts, paging, cursors and
-   snapshots. Throw it from your own controllers for input checks of your own, with a message
-   that tells the client what to change. Any other exception, also a plain
-   `IllegalArgumentException`, is logged as an error with its stack trace and reaches the client
-   as `INTERNAL_ERROR` without details, so library internals never leak.
+**Errors.** Clients see an error's message only for an `InvalidQueryException`, reported as
+`BAD_REQUEST`; the starter uses it for invalid filters, sorts, paging, cursors and snapshots.
+Throw it from your own controllers for input checks of your own, with a message that tells the
+client what to change. A search timeout or a failure of Elasticsearch reaches the client as
+`INTERNAL_ERROR` with a fixed message of the starter's. Any other exception, also a plain
+`IllegalArgumentException`, is logged as an error with its stack trace and reaches the client as
+`INTERNAL_ERROR` without details, so library internals never leak.
+
+## Query limits
+
+Every service rejects operations that would be too expensive, before they run:
+
+- **Depth:** at most `max-query-depth` levels of nested fields.
+- **Top-level fields:** at most `max-root-fields` (aliases included), so one request can't run the
+  same search hundreds of times.
+- **Estimated cost:** at most `max-query-cost`. The starter derives the cost from the service's
+  own schema, with no code per data model. A field read from the loaded document costs 1, and a
+  field that is fetched by code of its own (`@QueryMapping`, `@SchemaMapping`, `@BatchMapping`)
+  costs 10. A list multiplies the cost of what it contains by how many items it can return: its
+  `size` argument, or that of the field returning its page (`items` in `products(size: 50)`), or
+  `max-page-size` for a fetched list without one. For example,
+  `products(size: 100) { items { id name price } pageInfo { hasNext } }` costs 313, and a full
+  page of the example's products with all fields about 520.
+- **Tuning:** put `@cost(weight: n)` on a field in the schema to override its own cost, for
+  example for a field whose fetch is particularly expensive. Set
+  `logging.level.com.example.dataplatform.service.QueryCostInstrumentation=DEBUG` to log the cost
+  of each operation.
+
+Schema introspection (GraphiQL, IDEs, code generators) is exempt from the depth and cost limits.
 
 ## What an application can add
 
@@ -753,8 +766,8 @@ properties that need more than a line:
 | `dataplatform.loader.auth.*` | [Authenticating to the source system](#authenticating-to-the-source-system) |
 | `dataplatform.loader.schema` | [Validating documents](#validating-documents-against-a-json-schema) |
 | `dataplatform.service.index-check-timeout` | [Elasticsearch indexes](#elasticsearch-indexes) |
-| `dataplatform.service.tie-breaker-field`, `snapshot-keep-alive`, `count-limit` | [Searching](#searching) |
-| `dataplatform.service.max-*`, `min-prefix-length`, `search-timeout` | [Query limits](#query-limits) |
+| `dataplatform.service.tie-breaker-field`, `snapshot-keep-alive`, `count-limit`, `max-filter-*`, `max-input-length`, `min-prefix-length`, `search-timeout` | [Searching](#searching) |
+| `dataplatform.service.max-query-depth`, `max-root-fields`, `max-query-cost` | [Query limits](#query-limits) |
 
 Listener concurrency and prefetch use the standard `spring.rabbitmq.listener.simple.*`
 properties. See `examples/example-loader/src/main/resources/application.yml`. Don't enable
@@ -762,6 +775,4 @@ properties. See `examples/example-loader/src/main/resources/application.yml`. Do
 when Spring's in-process retry is enabled as well.
 
 The retry settings must also be set on the loader's queue in RabbitMQ (see
-[RabbitMQ topology](#rabbitmq-topology)). Loaders need RabbitMQ 4.3 or newer. If your local RabbitMQ volume has queues
-from an older version of the loader, remove them (or run `docker compose down -v`) before you
-start the loader.
+[RabbitMQ topology](#rabbitmq-topology)). Loaders need RabbitMQ 4.3 or newer.

@@ -32,7 +32,7 @@ import com.example.dataplatform.service.query.Sort;
 /**
  * Read-only access to the documents of one index (alias) in the storage layer.
  * <p>
- * Create instances through {@link DocumentRepositoryFactory}, for an index the service owns.
+ * Create instances through {@link DocumentRepositoryFactory}, one per index the service reads.
  * The factory checked the index when it created the repository, so a missing index means it
  * was deleted since: reads then fail ({@code index_not_found_exception}), rather than look like
  * an index without data.
@@ -68,10 +68,6 @@ public class DocumentRepository<T> {
         this.fields = fields;
         this.searchFields = List.copyOf(searchFields);
         this.arguments = Objects.requireNonNull(arguments);
-    }
-
-    public String index() {
-        return index;
     }
 
     public Optional<T> findById(String id) {
@@ -177,7 +173,8 @@ public class DocumentRepository<T> {
 
     private Paging paging(DocumentQuery query) {
         if (query.after() != null && query.page() != null) {
-            throw new InvalidQueryException("page and after can't be combined: page with after pages from the cursor");
+            throw new InvalidQueryException("page and after can't be combined: with after, the page starts at the "
+                    + "cursor");
         }
         List<FieldValue> after = query.after() != null ? Cursor.decode(query.after()) : null;
         int size = query.size() != null ? query.size() : properties.defaultPageSize();
@@ -278,7 +275,8 @@ public class DocumentRepository<T> {
             }
             return snapshot.id();
         }
-        return client.openPointInTime(o -> o.index(index).keepAlive(k -> k.time(millis(properties.snapshotKeepAlive())))).id();
+        return client.openPointInTime(o -> o.index(index)
+                .keepAlive(k -> k.time(millis(properties.snapshotKeepAlive())))).id();
     }
 
     /**

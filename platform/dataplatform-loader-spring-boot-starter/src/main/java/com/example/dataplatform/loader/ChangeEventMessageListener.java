@@ -72,7 +72,6 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
      * span of the event's trace.
      */
     public static final String OBSERVATION = "dataplatform.loader.event";
-    static final String KEY_MESSAGE_ID = "messaging.message.id";
     static final String OUTCOME_RETRIED = "retried";
     static final String OUTCOME_DEAD_LETTERED = "dead_lettered";
     /** Dead-lettering failed; the message was left to the queue's own dead-lettering. */
@@ -104,7 +103,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
                 properties, observations)
                 .lowCardinalityKeyValue(LoaderTags.OUTCOME, OUTCOME_FAILED);
         if (messageId != null) {
-            observation.highCardinalityKeyValue(KEY_MESSAGE_ID, messageId);
+            observation.highCardinalityKeyValue(LoaderTags.MESSAGE_ID, messageId);
         }
         observation.start();
         putContext(MDC_MESSAGE_ID, messageId);

@@ -125,7 +125,8 @@ class IndexVerifier {
             mappings.remove(alias);
             fail(alias, problems);
         }
-        log.info("Index {} ({}) exists and has the platform's fields", alias, String.join(", ", indexMappings.keySet()));
+        log.info("Index {} ({}) exists and has the platform's fields", alias,
+                String.join(", ", indexMappings.keySet()));
     }
 
     private void check(String alias, String path, String role, Set<String> allowed, List<String> problems) {

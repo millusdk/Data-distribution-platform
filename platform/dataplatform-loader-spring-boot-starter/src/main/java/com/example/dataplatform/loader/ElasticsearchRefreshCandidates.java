@@ -14,8 +14,9 @@ import com.example.dataplatform.events.DocumentMetadata;
 
 /**
  * Finds the documents of an index that were refreshed longest ago, by the hidden refresh time
- * the loader stores ({@link DocumentMetadata#REFRESHED_AT_PATH}). Documents without one, stored
- * before it existed, come first.
+ * the loader stores ({@link DocumentMetadata#REFRESHED_AT_PATH}). Documents without one come
+ * first: every loader write sets it, but a document can still lack it, for example when it was
+ * restored from an older snapshot or written by something other than a loader.
  */
 public class ElasticsearchRefreshCandidates implements RefreshCandidates {
 

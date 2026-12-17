@@ -43,8 +43,8 @@ class DocumentRepositoryFactoryTest {
 
     @Test
     void createsARepositoryForAnIndexThatExists() {
-        assertThat(factory.create("dp-demo-product", Product.class, IndexVerifierTest.productFields(), "name^3")
-                .index()).isEqualTo("dp-demo-product");
+        assertThat(factory.create("dp-demo-product", Product.class, IndexVerifierTest.productFields(), "name^3"))
+                .isNotNull();
     }
 
     @Test

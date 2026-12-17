@@ -31,8 +31,8 @@ Each logical internal system (`<sys>`) gets its own:
 | Resource | Name | Owner |
 |---|---|---|
 | Topic exchange | `dp.<sys>.changes` (routing key = entity type) | broker bootstrap (`infra/rabbitmq/definitions`) |
-| Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks the queue exists and publishes its dead letters straight to it; the exchange is used by the queue's own dead-lettering |
-| Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | broker bootstrap; the loader checks it exists |
+| Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks it exists |
+| Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | broker bootstrap; the loader checks the queue exists and publishes its dead letters straight to it; the exchange is used by the queue's own dead-lettering |
 | Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | hosting provider (locally the Compose bootstrap, from `infra/elasticsearch/indexes`); checked by the service |
 | Loader application per entity type | e.g. `example-loader` (products) | system team |
 | GraphQL service application | e.g. `example-service` | system team |
@@ -63,8 +63,9 @@ agree on it.
 - **Deletes.** A fetch answered with `404` or `410` removes the document.
 - **Document id.** The document id in Elasticsearch is always the `entityId` of the change event,
   whether the entity is stored or removed. A removal therefore deletes exactly the document an
-  earlier event stored, and services look documents up by the same id. The id is never taken from the
-  document's content. If a source's ids need normalizing, the publisher does that in the event.
+  earlier event stored, and services look documents up by the same id. The id is never taken
+  from the document's content. If a source's ids need normalizing, the publisher does that in
+  the event.
   Ids aren't validated by the platform: only known internal systems publish events, and meeting
   the id requirements (unique, stable, at most 512 bytes, no surrounding whitespace or control
   characters, never `.` or `..`) is a condition for onboarding; see the README's "Adding a new
@@ -134,8 +135,8 @@ agree on it.
   loader declared its queue at startup, and RabbitMQ silently dropped every event published
   before that: on a first deployment, for a new entity type, or after a queue was recreated.
   With the topology in place first, that window doesn't exist. Loaders only check that their
-  queues exist, and fail at startup otherwise, rather than creating a queue
-  nobody reviewed. Internal systems declare nothing. Outside local development, RabbitMQ is
+  queues exist, and fail at startup otherwise, rather than creating a queue nobody reviewed.
+  Internal systems declare nothing. Outside local development, RabbitMQ is
   configured by the hosting provider, which may use queue arguments or policies, so loaders
   don't check the queues' settings: a loader can't see policies. The retry settings therefore
   live in two places, RabbitMQ and the loader's configuration, and may drift. That is safe: the
@@ -143,9 +144,10 @@ agree on it.
   only the backstop. Single active consumer for sequential loaders is a requirement of the
   hand-over. A test in the example compares the local definitions with the loader's settings at
   build time. Loaders have no option to declare their queues, so the bootstrap is the one
-  definition. Considered instead: an alternate exchange to collect
-  unroutable events, and publisher confirms with `mandatory` (roadmap item 2, still useful for
-  broker outages, but not needed for ordering).
+  definition. Considered instead: an alternate exchange to collect unroutable events, and
+  publisher confirms with `mandatory` in the internal systems. Both only notice a missing queue
+  after the event is sent; the bootstrap prevents it. Publisher confirms stay useful for broker
+  outages (roadmap item 2).
 - **A JSON Schema guards what gets stored.** Elasticsearch's strict mapping rejects unknown
   fields but not missing ones, and one stored document without a non-null GraphQL field breaks
   every search that includes it. A loader can therefore validate each document against a JSON
@@ -190,10 +192,10 @@ agree on it.
   monitored independently, and a failing source endpoint or a growing DLQ affects only its own
   type. The cost is more deployments per system. Since loaders are configuration only, these can
   all be the same image with different settings.
-- **The loader doesn't know the data's structure; the service owns the index.** Only the internal
-  system (which produces the data) and the service (whose GraphQL schema and queries depend on
-  it) need to know the model. The index definition is written for the service's queries, but
-  `dynamic: strict` makes schema drift in the source visible as
+- **The loader doesn't know the data's structure; the index definition is written for the
+  service.** Only the internal system (which produces the data) and the service (whose GraphQL
+  schema and queries depend on it) need to know the model. The index definition is written for
+  the service's queries, and `dynamic: strict` makes schema drift in the source visible as
   dead-lettered messages instead of silently guessed field types.
 - **Indexes are infrastructure, created and changed by the hosting provider.** Like the
   RabbitMQ topology, indexes are created before the applications are deployed, and mapping and
@@ -233,9 +235,10 @@ agree on it.
   tie-breaker field (`id`), because Elasticsearch can't sort on `_id` and ties would otherwise
   come back in arbitrary order. That makes paging repeatable as long as the data doesn't
   change. Clients that must see a consistent set while the data changes ask for a snapshot,
-  which is an Elasticsearch point in time with a keep-alive refreshed on every request. A point-in-time
-  id names the indexes it covers, not the one the service owns, so the repository always adds an
-  `_index` filter: a snapshot opened on another index returns nothing. Open snapshots hold
+  which is an Elasticsearch point in time with a keep-alive refreshed on every request. A
+  point-in-time id names the indexes it covers, and a search on it names no index, so the
+  repository always adds an `_index` filter for the index it reads: a snapshot opened on another
+  index returns nothing. Open snapshots hold
   resources in the cluster (`search.max_open_pit_context`, 300 per node by default), so
   snapshots depend on the rate limiting still open in review finding H4.
 - **Two ways to page: numbers for the first 10,000, cursors for everything.** `page` and `size`
@@ -252,8 +255,8 @@ agree on it.
   data, so the internal system's endpoint must return only what may leave the system. GraphQL
   only exposes the fields declared in the schema. Even so, anything returned is stored in the
   platform.
-- **Messages are parsed with Jackson directly** (no `__TypeId__` header needed), so publishers can be
-  written in any language.
+- **Messages are parsed with Jackson directly** (no `__TypeId__` header needed), so publishers
+  can be written in any language.
 - **The RabbitMQ starter is `spring-boot-starter-rabbitmq`** (`spring-rabbit`, AMQP 0.9.1). Since
   Spring Boot 4.2, `spring-boot-starter-amqp` is the generic AMQP 1.0 client, so don't use it here.
 - **Retries are broker-side, not in the listener.** Spring's in-process listener retry blocks the
@@ -268,13 +271,13 @@ agree on it.
 
 ## Roadmap / next steps
 
-1. **Security for services.** Use an OAuth2 resource server (`spring-boot-starter-oauth2-resource-server`)
-   in the service starter, with scopes per system. Add field-level authorization for external
-   parties if needed.
+1. **Security for services.** Use an OAuth2 resource server
+   (`spring-boot-starter-oauth2-resource-server`) in the service starter, with scopes per system.
+   Add field-level authorization for external parties if needed.
 2. **Reliable publishing in internal systems.** Use a transactional outbox, or publisher confirms
    plus `mandatory`, so events are not lost when the broker is briefly unavailable.
-3. **Resync and reindex tooling.** Add a loader admin endpoint (on top of `EntityRefresher`) to resync one
-   id or a full entity type, and alias switching for mapping changes.
+3. **Resync and reindex tooling.** Add a loader admin endpoint (on top of `EntityRefresher`) to
+   resync one id or a full entity type, and alias switching for mapping changes.
 4. **DLQ handling.** Add a shovel or endpoint to replay dead letters. The DLQ depth is reported
    (`dataplatform.loader.dlq.messages`); alerts on it belong to the hosting environment.
 5. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system

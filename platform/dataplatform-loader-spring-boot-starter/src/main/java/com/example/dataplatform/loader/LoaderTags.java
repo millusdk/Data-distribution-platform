@@ -15,6 +15,9 @@ public final class LoaderTags {
     /** What an event or a refresh run came to, e.g. {@code stored} or {@code busy}. */
     public static final String OUTCOME = "dp.outcome";
 
+    /** The RabbitMQ message id, OpenTelemetry's name for it; on traces only. */
+    public static final String MESSAGE_ID = "messaging.message.id";
+
     /** The event's id; on traces only. */
     public static final String EVENT_ID = "dp.event_id";
 

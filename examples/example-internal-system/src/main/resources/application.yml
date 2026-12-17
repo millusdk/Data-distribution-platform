@@ -10,8 +10,10 @@ spring:
     username: guest
     password: guest
 
-dataplatform:
-  system: example
+example:
+  system:
+    # The system's name in the data platform: events go to exchange dp.example.changes
+    name: example
 
 management:
   endpoints:

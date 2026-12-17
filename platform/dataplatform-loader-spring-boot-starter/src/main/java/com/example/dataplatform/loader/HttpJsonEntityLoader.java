@@ -43,8 +43,8 @@ public class HttpJsonEntityLoader implements EntityLoader<ObjectNode> {
      */
     public HttpJsonEntityLoader(RestClient client, String sourceUrl, JsonMapper jsonMapper, int maxResponseSize) {
         if (sourceUrl == null || !sourceUrl.contains("{id}")) {
-            throw new IllegalStateException(
-                    "Property 'dataplatform.loader.source-url' must contain the placeholder {id}, but is: " + sourceUrl);
+            throw new IllegalStateException("Property 'dataplatform.loader.source-url' must contain the "
+                    + "placeholder {id}, but is: " + sourceUrl);
         }
         if (maxResponseSize < 1) {
             throw new IllegalArgumentException("maxResponseSize must be positive, but is " + maxResponseSize);

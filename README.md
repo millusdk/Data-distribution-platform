@@ -705,47 +705,30 @@ with 512 MiB each, and use about 200–230 MiB after a load.
 
 ## Configuration reference
 
-| Property | Default | Description |
-|---|---|---|
-| `dataplatform.loader.system` | (required) | Logical system name |
-| `dataplatform.loader.entity-type` | (required) | The one entity type this loader handles; with the system, determines the queue `dp.<system>.<type>` and the index |
-| `dataplatform.loader.source-url` | (required unless an `EntityLoader` bean is provided) | URL the entity is fetched from, with `{id}` as placeholder |
-| `dataplatform.loader.index` | `dp-<system>-<type>` | Index alias to write to |
-| `dataplatform.loader.declare-topology` | `false` | Declare the exchanges, the queue and its DLQ on startup, for local development without the bootstrap. Off: the loader checks at startup that its queues exist (see [RabbitMQ topology](#rabbitmq-topology)) |
-| `dataplatform.loader.retry.max-retries` | `5` | Retries of a failed event after the first attempt; after that it is dead-lettered |
-| `dataplatform.loader.retry.base-delay` | `1m` | Delay before the first retry; retry *n* waits *n* × this delay (broker-side, RabbitMQ 4.3 delayed retry) |
-| `dataplatform.loader.retry.max-delay` | `max-retries` × `base-delay` | Longest delay before a retry |
-| `dataplatform.loader.retry.dead-letter-confirm-timeout` | `10s` | How long the loader waits for RabbitMQ to confirm a dead letter before it leaves the message to the queue's own dead-lettering |
-| `dataplatform.loader.http.connect-timeout` | `5s` | Longest wait for a connection to the source system; a timeout is retried like any transient error |
-| `dataplatform.loader.http.read-timeout` | `30s` | Longest wait for data from the source once connected |
-| `dataplatform.loader.http.max-response-size` | `10MB` | Largest response body accepted; a larger one is dead-lettered at once |
-| `dataplatform.loader.auth.type` | `none` | How the loader authenticates to the source: `none`, `basic` or `oauth2` (see [Authenticating to the source system](#authenticating-to-the-source-system)) |
-| `dataplatform.loader.auth.basic.username`, `.password` | | Credentials for `basic` |
-| `dataplatform.loader.auth.oauth2.token-uri` | | Token endpoint (`https`) for `oauth2` |
-| `dataplatform.loader.auth.oauth2.client-id` | | The loader's client id |
-| `dataplatform.loader.auth.oauth2.ssl-bundle` | | SSL bundle (`spring.ssl.bundle.*`) with the client certificate for the token endpoint |
-| `dataplatform.loader.auth.oauth2.scopes` | (none) | Scopes to request |
-| `dataplatform.loader.sequential` | `false` | Process events strictly one at a time, across replicas too; needs a single active consumer on the queue (see [Processing events one at a time](#processing-events-one-at-a-time)) |
-| `dataplatform.loader.refresh.enabled` | `true` | Refresh the oldest documents while the queue is empty (see [Background refresh](#background-refresh)) |
-| `dataplatform.loader.refresh.interval` | `1m` | How often the loader checks whether to refresh a batch |
-| `dataplatform.loader.refresh.batch-size` | `100` | Documents refreshed at most per interval |
-| `dataplatform.loader.refresh.min-age` | `1d` | Documents refreshed more recently are left alone |
-| `dataplatform.loader.schema` | (none) | JSON Schema every fetched document must match; others are dead-lettered (see [Validating documents](#validating-documents-against-a-json-schema)) |
-| `dataplatform.service.indexes` | | Aliases of the indexes the service owns and reads from; checked on startup, created outside the application |
-| `dataplatform.service.index-check-timeout` | `2m` | How long the startup check of the indexes waits for an unreachable Elasticsearch before the startup fails |
-| `dataplatform.service.default-page-size` | `20` | Default page size |
-| `dataplatform.service.max-page-size` | `100` | Largest page size a client may request |
-| `dataplatform.service.max-filter-depth` | `5` | Maximum nesting of `and`, `or` and `not` in a search filter (the top level counts as 1) |
-| `dataplatform.service.max-filter-conditions` | `50` | Maximum number of conditions in a search filter |
-| `dataplatform.service.max-query-depth` | `10` | Maximum GraphQL query depth (schema introspection is exempt; turn it off with `spring.graphql.schema.introspection.enabled=false`) |
-| `dataplatform.service.max-query-cost` | `5000` | Maximum estimated cost of one GraphQL operation (see [Query limits](#query-limits)) |
-| `dataplatform.service.max-root-fields` | `10` | Maximum number of top-level fields, aliases included, in one GraphQL operation |
-| `dataplatform.service.max-input-length` | `256` | Maximum length of the `search` text and of text values in filters |
-| `dataplatform.service.min-prefix-length` | `2` | Minimum length of a `prefix` filter value |
-| `dataplatform.service.search-timeout` | `5s` | How long Elasticsearch may spend on one search; keep `spring.elasticsearch.socket-timeout` a little longer |
-| `dataplatform.service.tie-breaker-field` | `id` | Field added as the last sort criterion of every search, for a stable order. Must be a keyword field with a unique value in every document |
-| `dataplatform.service.snapshot-keep-alive` | `1m` | How long a search snapshot stays open after the last request that used it |
-| `dataplatform.service.count-limit` | `10000` | Up to how many matches a search counts exactly; beyond it `totalElementsExact` is false, unless the search passes `exactCount: true` |
+Every `dataplatform.loader.*` and `dataplatform.service.*` property is described, with its
+default, in one place: the javadoc of
+[`LoaderProperties`](platform/dataplatform-loader-spring-boot-starter/src/main/java/com/example/dataplatform/loader/LoaderProperties.java)
+and
+[`ServiceProperties`](platform/dataplatform-service-spring-boot-starter/src/main/java/com/example/dataplatform/service/ServiceProperties.java).
+The starters publish those descriptions as Spring Boot configuration metadata, so IDEs show them
+while you edit `application.yml`. A missing or invalid value stops the startup with the property's
+name and what's wrong with it.
+
+Only `system` and `entity-type` (and a `source-url`, unless the loader has its own
+`EntityLoader`) must be set; everything else has a default. The sections above explain the
+properties that need more than a line:
+
+| Properties | Explained in |
+|---|---|
+| `dataplatform.loader.system`, `entity-type`, `source-url`, `index` | [Adding a new internal system](#adding-a-new-internal-system) |
+| `dataplatform.loader.retry.*`, `declare-topology` | [RabbitMQ topology](#rabbitmq-topology) |
+| `dataplatform.loader.sequential` | [Processing events one at a time](#processing-events-one-at-a-time) |
+| `dataplatform.loader.refresh.*` | [Background refresh](#background-refresh) |
+| `dataplatform.loader.auth.*` | [Authenticating to the source system](#authenticating-to-the-source-system) |
+| `dataplatform.loader.schema` | [Validating documents](#validating-documents-against-a-json-schema) |
+| `dataplatform.service.indexes`, `index-check-timeout` | [Elasticsearch indexes](#elasticsearch-indexes) |
+| `dataplatform.service.tie-breaker-field`, `snapshot-keep-alive`, `count-limit` | [Searching](#searching) |
+| `dataplatform.service.max-*`, `min-prefix-length`, `search-timeout` | [Query limits](#query-limits) |
 
 Listener concurrency and prefetch use the standard `spring.rabbitmq.listener.simple.*`
 properties. See `examples/example-loader/src/main/resources/application.yml`. Don't enable

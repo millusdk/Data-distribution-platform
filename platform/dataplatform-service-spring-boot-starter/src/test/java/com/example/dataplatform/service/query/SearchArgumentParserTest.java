@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.dataplatform.service.TestProperties;
 import com.example.dataplatform.service.query.Filter.And;
 import com.example.dataplatform.service.query.Filter.DateRange;
 import com.example.dataplatform.service.query.Filter.Equals;
@@ -32,7 +33,8 @@ class SearchArgumentParserTest {
             .integer("stock", "stock")
             .build();
 
-    private final SearchArgumentParser parser = new SearchArgumentParser(3, 10, 20, 2);
+    private final SearchArgumentParser parser = new SearchArgumentParser(TestProperties.service(
+            "max-filter-depth", "3", "max-filter-conditions", "10", "max-input-length", "20"));
 
     @Test
     void noFilterMeansNoConditions() {

@@ -3,6 +3,7 @@ package com.example.dataplatform.service;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,12 +52,10 @@ public class IndexVerifier implements InitializingBean {
     private static final Set<String> KEYWORD = Set.of("keyword", "constant_keyword", "wildcard");
     private static final Set<String> TEXT = Set.of("text", "match_only_text", "search_as_you_type");
     private static final Set<String> INTEGER = Set.of("long", "integer", "short", "byte", "unsigned_long");
-    private static final Set<String> NUMBER = Set.of("long", "integer", "short", "byte", "unsigned_long", "double",
-            "float", "half_float", "scaled_float");
+    private static final Set<String> NUMBER = union(INTEGER, Set.of("double", "float", "half_float", "scaled_float"));
     private static final Set<String> DATE = Set.of("date", "date_nanos");
     private static final Set<String> BOOLEAN = Set.of("boolean");
-    private static final Set<String> SEARCHABLE = Set.of("text", "match_only_text", "search_as_you_type", "keyword",
-            "constant_keyword", "wildcard");
+    private static final Set<String> SEARCHABLE = union(TEXT, KEYWORD);
 
     private final ElasticsearchClient client;
     private final ServiceProperties properties;
@@ -218,5 +217,11 @@ public class IndexVerifier implements InitializingBean {
             throw new IllegalStateException("The service's indexes don't match what it needs:\n  - "
                     + String.join("\n  - ", problems));
         }
+    }
+
+    private static Set<String> union(Set<String> first, Set<String> second) {
+        Set<String> union = new HashSet<>(first);
+        union.addAll(second);
+        return Set.copyOf(union);
     }
 }

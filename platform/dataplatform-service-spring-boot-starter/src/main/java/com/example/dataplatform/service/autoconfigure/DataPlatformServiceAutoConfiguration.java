@@ -53,8 +53,7 @@ public class DataPlatformServiceAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     SearchArgumentParser searchArgumentParser(ServiceProperties properties) {
-        return new SearchArgumentParser(properties.maxFilterDepth(), properties.maxFilterConditions(),
-                properties.maxInputLength(), properties.minPrefixLength());
+        return new SearchArgumentParser(properties);
     }
 
     @Bean

@@ -162,7 +162,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
     private ChangeEvent parse(Message message) {
         try {
             // Unknown fields are ignored whatever the application configured, so the contract can
-            // grow, and publishers that still send a changeType keep working
+            // grow without breaking publishers or loaders
             return jsonMapper.readerFor(ChangeEvent.class)
                     .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .readValue(message.getBody());

@@ -36,7 +36,7 @@ class DocumentRepositoryFactoryTest {
         IndexVerifier verifier = new IndexVerifier(client, properties);
         verifier.afterPropertiesSet();
         factory = new DocumentRepositoryFactory(client, properties, verifier,
-                new SearchArgumentParser(5, 50, 256, 2));
+                new SearchArgumentParser(TestProperties.service()));
     }
 
     @Test

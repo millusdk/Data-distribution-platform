@@ -42,7 +42,7 @@ class DocumentRepositoryTest {
 
     private static final QueryFields FIELDS = QueryFields.builder("Doc").id("id", "id").number("price", "price")
             .build();
-    private static final SearchArgumentParser ARGUMENTS = new SearchArgumentParser(5, 50, 256, 2);
+    private static final SearchArgumentParser ARGUMENTS = new SearchArgumentParser(TestProperties.service());
 
     private final ElasticsearchClient client = mock(ElasticsearchClient.class);
     private final DocumentRepository<Doc> repository = new DocumentRepository<>(client, TestProperties.service(),

@@ -15,8 +15,7 @@ import java.util.UUID;
  * out-of-order delivery.
  * <p>
  * Loaders ignore fields they don't know, so fields can be added to the contract without
- * breaking older loaders, and publishers that send more (such as a {@code changeType}, which
- * earlier versions had) keep working.
+ * breaking older loaders, and publishers that send more keep working.
  * <p>
  * JSON form (as published on RabbitMQ):
  * <pre>{@code

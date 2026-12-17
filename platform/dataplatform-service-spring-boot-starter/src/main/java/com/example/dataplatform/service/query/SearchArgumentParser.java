@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.example.dataplatform.service.InvalidQueryException;
+import com.example.dataplatform.service.ServiceProperties;
 import com.example.dataplatform.service.query.QueryFields.Field;
 import com.example.dataplatform.service.query.QueryFields.Type;
 
@@ -45,18 +46,15 @@ public class SearchArgumentParser {
     private final int minPrefixLength;
 
     /**
-     * @param maxDepth        most levels of nesting ({@code and}, {@code or}, {@code not}); the
-     *                        top-level filter is level 1
-     * @param maxConditions   most conditions (field operators) in one filter
-     * @param maxInputLength  longest text value a condition may have
-     * @param minPrefixLength shortest value of a {@code prefix} condition (short prefixes match
-     *                        many terms, which is expensive)
+     * Takes its limits from {@code properties}: {@code max-filter-depth} (the top-level filter
+     * is level 1), {@code max-filter-conditions}, {@code max-input-length} for text values, and
+     * {@code min-prefix-length} (short prefixes match many terms, which is expensive).
      */
-    public SearchArgumentParser(int maxDepth, int maxConditions, int maxInputLength, int minPrefixLength) {
-        this.maxDepth = maxDepth;
-        this.maxConditions = maxConditions;
-        this.maxInputLength = maxInputLength;
-        this.minPrefixLength = minPrefixLength;
+    public SearchArgumentParser(ServiceProperties properties) {
+        this.maxDepth = properties.maxFilterDepth();
+        this.maxConditions = properties.maxFilterConditions();
+        this.maxInputLength = properties.maxInputLength();
+        this.minPrefixLength = properties.minPrefixLength();
     }
 
     /**
@@ -67,7 +65,7 @@ public class SearchArgumentParser {
         if (input == null || input.isEmpty()) {
             return null;
         }
-        return parseObject(fields, input, 1, new int[1]);
+        return new FilterParser(fields).parseObject(input, 1);
     }
 
     /**
@@ -93,106 +91,118 @@ public class SearchArgumentParser {
         return sort;
     }
 
-    private Filter parseObject(QueryFields fields, Map<String, ?> input, int depth, int[] count) {
-        if (depth > maxDepth) {
-            throw new InvalidQueryException("filter is nested more than " + maxDepth + " levels deep");
-        }
-        List<Filter> parts = new ArrayList<>();
-        for (Map.Entry<String, ?> entry : input.entrySet()) {
-            String key = entry.getKey();
-            Object value = entry.getValue();
-            if (value == null) {
-                continue;
-            }
-            switch (key) {
-                case "and" -> parts.add(new Filter.And(parseList(fields, key, value, depth, count)));
-                case "or" -> parts.add(new Filter.Or(parseList(fields, key, value, depth, count)));
-                case "not" -> {
-                    Filter inner = parseObject(fields, asMap(key, value), depth + 1, count);
-                    if (inner == null) {
-                        throw new InvalidQueryException("'not' needs a condition");
-                    }
-                    parts.add(new Filter.Not(inner));
-                }
-                default -> {
-                    Field field = fields.field(key)
-                            .orElseThrow(() -> new InvalidQueryException("Cannot filter on '" + key + "'"));
-                    parts.addAll(parseField(field, asMap(key, value), count));
-                }
-            }
-        }
-        return combine(parts);
-    }
+    /** Parses one filter argument, counting its conditions against {@code maxConditions}. */
+    private final class FilterParser {
 
-    private List<Filter> parseList(QueryFields fields, String key, Object value, int depth, int[] count) {
-        if (!(value instanceof List<?> list)) {
-            throw new InvalidQueryException("'" + key + "' must be a list of filters");
-        }
-        List<Filter> filters = new ArrayList<>();
-        for (Object item : list) {
-            Filter filter = item != null ? parseObject(fields, asMap(key, item), depth + 1, count) : null;
-            if (filter != null) {
-                filters.add(filter);
-            }
-        }
-        if (filters.isEmpty()) {
-            throw new InvalidQueryException("'" + key + "' needs at least one condition");
-        }
-        return filters;
-    }
+        private final QueryFields fields;
+        private int conditions;
 
-    private List<Filter> parseField(Field field, Map<String, ?> operators, int[] count) {
-        List<Filter> filters = new ArrayList<>();
-        Object gt = null;
-        Object gte = null;
-        Object lt = null;
-        Object lte = null;
-        for (Map.Entry<String, ?> entry : operators.entrySet()) {
-            String op = entry.getKey();
-            Object value = entry.getValue();
-            if (value == null) {
-                continue;
-            }
-            if (++count[0] > maxConditions) {
-                throw new InvalidQueryException("filter has more than " + maxConditions + " conditions");
-            }
-            switch (op) {
-                case "eq" -> filters.add(new Filter.Equals(exactPath(field, op), value(field, value)));
-                case "in" -> filters.add(new Filter.In(exactPath(field, op), values(field, value)));
-                case "gt" -> gt = rangeValue(field, op, value);
-                case "gte" -> gte = rangeValue(field, op, value);
-                case "lt" -> lt = rangeValue(field, op, value);
-                case "lte" -> lte = rangeValue(field, op, value);
-                case "prefix" -> {
-                    if (field.type() != Type.ID && field.type() != Type.STRING) {
-                        throw unsupported(field, op);
-                    }
-                    String prefix = text(field, value);
-                    if (prefix.length() < minPrefixLength) {
-                        throw new InvalidQueryException("'prefix' on '" + field.name() + "' needs at least "
-                                + minPrefixLength + " characters");
-                    }
-                    filters.add(new Filter.Prefix(field.path(), prefix));
-                }
-                case "match" -> {
-                    if (field.textPath() == null) {
-                        throw unsupported(field, op);
-                    }
-                    filters.add(new Filter.Match(field.textPath(), text(field, value)));
-                }
-                case "exists" -> {
-                    Filter exists = new Filter.Exists(field.path() != null ? field.path() : field.textPath());
-                    filters.add(Boolean.TRUE.equals(value) ? exists : new Filter.Not(exists));
-                }
-                default -> throw unsupported(field, op);
-            }
+        FilterParser(QueryFields fields) {
+            this.fields = fields;
         }
-        if (gt != null || gte != null || lt != null || lte != null) {
-            filters.add(field.type().numeric()
-                    ? new Filter.NumberRange(field.path(), (Double) gt, (Double) gte, (Double) lt, (Double) lte)
-                    : new Filter.DateRange(field.path(), (String) gt, (String) gte, (String) lt, (String) lte));
+
+        Filter parseObject(Map<String, ?> input, int depth) {
+            if (depth > maxDepth) {
+                throw new InvalidQueryException("filter is nested more than " + maxDepth + " levels deep");
+            }
+            List<Filter> parts = new ArrayList<>();
+            for (Map.Entry<String, ?> entry : input.entrySet()) {
+                String key = entry.getKey();
+                Object value = entry.getValue();
+                if (value == null) {
+                    continue;
+                }
+                switch (key) {
+                    case "and" -> parts.add(new Filter.And(parseList(key, value, depth)));
+                    case "or" -> parts.add(new Filter.Or(parseList(key, value, depth)));
+                    case "not" -> {
+                        Filter inner = parseObject(asMap(key, value), depth + 1);
+                        if (inner == null) {
+                            throw new InvalidQueryException("'not' needs a condition");
+                        }
+                        parts.add(new Filter.Not(inner));
+                    }
+                    default -> {
+                        Field field = fields.field(key)
+                                .orElseThrow(() -> new InvalidQueryException("Cannot filter on '" + key + "'"));
+                        parts.addAll(parseField(field, asMap(key, value)));
+                    }
+                }
+            }
+            return combine(parts);
         }
-        return filters;
+
+        private List<Filter> parseList(String key, Object value, int depth) {
+            if (!(value instanceof List<?> list)) {
+                throw new InvalidQueryException("'" + key + "' must be a list of filters");
+            }
+            List<Filter> filters = new ArrayList<>();
+            for (Object item : list) {
+                Filter filter = item != null ? parseObject(asMap(key, item), depth + 1) : null;
+                if (filter != null) {
+                    filters.add(filter);
+                }
+            }
+            if (filters.isEmpty()) {
+                throw new InvalidQueryException("'" + key + "' needs at least one condition");
+            }
+            return filters;
+        }
+
+        private List<Filter> parseField(Field field, Map<String, ?> operators) {
+            List<Filter> filters = new ArrayList<>();
+            Object gt = null;
+            Object gte = null;
+            Object lt = null;
+            Object lte = null;
+            for (Map.Entry<String, ?> entry : operators.entrySet()) {
+                String op = entry.getKey();
+                Object value = entry.getValue();
+                if (value == null) {
+                    continue;
+                }
+                if (++conditions > maxConditions) {
+                    throw new InvalidQueryException("filter has more than " + maxConditions + " conditions");
+                }
+                switch (op) {
+                    case "eq" -> filters.add(new Filter.Equals(exactPath(field, op), value(field, value)));
+                    case "in" -> filters.add(new Filter.In(exactPath(field, op), values(field, value)));
+                    case "gt" -> gt = rangeValue(field, op, value);
+                    case "gte" -> gte = rangeValue(field, op, value);
+                    case "lt" -> lt = rangeValue(field, op, value);
+                    case "lte" -> lte = rangeValue(field, op, value);
+                    case "prefix" -> {
+                        if (field.type() != Type.ID && field.type() != Type.STRING) {
+                            throw unsupported(field, op);
+                        }
+                        String prefix = text(field, value);
+                        if (prefix.length() < minPrefixLength) {
+                            throw new InvalidQueryException("'prefix' on '" + field.name() + "' needs at least "
+                                    + minPrefixLength + " characters");
+                        }
+                        filters.add(new Filter.Prefix(field.path(), prefix));
+                    }
+                    case "match" -> {
+                        if (field.textPath() == null) {
+                            throw unsupported(field, op);
+                        }
+                        filters.add(new Filter.Match(field.textPath(), text(field, value)));
+                    }
+                    case "exists" -> {
+                        Filter exists = new Filter.Exists(field.path() != null ? field.path() : field.textPath());
+                        filters.add(Boolean.TRUE.equals(value) ? exists : new Filter.Not(exists));
+                    }
+                    default -> throw unsupported(field, op);
+                }
+            }
+            if (gt != null || gte != null || lt != null || lte != null) {
+                // rangeValue made the bounds Doubles for numbers and Strings for dates
+                filters.add(field.type().numeric()
+                        ? new Filter.NumberRange(field.path(), (Double) gt, (Double) gte, (Double) lt, (Double) lte)
+                        : new Filter.DateRange(field.path(), (String) gt, (String) gte, (String) lt, (String) lte));
+            }
+            return filters;
+        }
     }
 
     private static String exactPath(Field field, String op) {

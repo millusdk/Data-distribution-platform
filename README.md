@@ -639,6 +639,30 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    `IllegalArgumentException`, is logged as an error with its stack trace and reaches the client
    as `INTERNAL_ERROR` without details, so library internals never leak.
 
+## Building and testing
+
+```powershell
+./gradlew build
+```
+
+`build` runs two kinds of tests:
+
+- **Unit tests** (`./gradlew test`, in `src/test`): fast, no Docker needed.
+- **Integration tests** (`./gradlew integrationTest`, in `src/integrationTest` of both starters):
+  against real RabbitMQ 4.3 and Elasticsearch 9.5 containers, started with Testcontainers, so
+  they need Docker. They check what mocks can't:
+  - loader: events published to the exchange are stored and removed; a failed fetch is retried
+    by the broker's delayed retry; an event that keeps failing, a malformed one and a document
+    Elasticsearch rejects reach the dead-letter queue with their reason; a loader whose queue is
+    missing doesn't start; how the store classifies Elasticsearch's errors (rejected document
+    versus missing alias or no write index); the background refresh's query;
+  - service: filters, sorting, text search, paging by cursor, snapshots while the index
+    changes, expired snapshots, the count limit and exact counts, refused cursors, and the index
+    check on startup.
+
+  The containers start once per module and take about half a minute. Without Docker, skip them
+  with `./gradlew build -x integrationTest`.
+
 ## Container image and memory
 
 The `Dockerfile` builds any application module into a JRE image:

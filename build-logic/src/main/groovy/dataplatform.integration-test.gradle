@@ -1,0 +1,42 @@
+// Integration tests in src/integrationTest, run by the 'integrationTest' task against real
+// RabbitMQ and Elasticsearch containers (Testcontainers; needs Docker). 'check', and so
+// 'build', runs them after the unit tests; 'test' alone stays fast and needs no Docker.
+plugins {
+    id 'java'
+}
+
+def libs = extensions.getByType(VersionCatalogsExtension).named('libs')
+
+testing {
+    suites {
+        integrationTest(JvmTestSuite) {
+            targets {
+                all {
+                    testTask.configure {
+                        shouldRunAfter(tasks.named('test'))
+                        // Containers are shared by the test classes of one JVM
+                        maxParallelForks = 1
+                    }
+                }
+            }
+        }
+    }
+}
+
+configurations {
+    // Everything the unit tests have (the module itself, Spring Boot's test starter, the BOM)
+    integrationTestImplementation.extendsFrom testImplementation
+    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+dependencies {
+    integrationTestImplementation project()
+    integrationTestImplementation libs.findLibrary('spring-boot-testcontainers').get()
+    integrationTestImplementation libs.findLibrary('testcontainers-junit-jupiter').get()
+    integrationTestImplementation libs.findLibrary('testcontainers-rabbitmq').get()
+    integrationTestImplementation libs.findLibrary('testcontainers-elasticsearch').get()
+}
+
+tasks.named('check') {
+    dependsOn(testing.suites.integrationTest)
+}

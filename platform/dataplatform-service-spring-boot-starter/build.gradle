@@ -1,6 +1,7 @@
 // Shared functionality for the GraphQL webservices that expose the storage layer to clients.
 plugins {
     id 'dataplatform.spring-library'
+    id 'dataplatform.integration-test'
 }
 
 dependencies {

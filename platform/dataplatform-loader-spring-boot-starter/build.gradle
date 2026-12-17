@@ -2,6 +2,7 @@
 // fetches the current state from the internal system and writes it to Elasticsearch.
 plugins {
     id 'dataplatform.spring-library'
+    id 'dataplatform.integration-test'
 }
 
 dependencies {

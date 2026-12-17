@@ -1,0 +1,71 @@
+package com.example.dataplatform.loader.it;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.io.StringReader;
+
+import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.transport.rest5_client.Rest5ClientTransport;
+import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
+import co.elastic.clients.json.jackson.Jackson3JsonpMapper;
+import org.apache.hc.core5.http.HttpHost;
+import org.testcontainers.elasticsearch.ElasticsearchContainer;
+import org.testcontainers.rabbitmq.RabbitMQContainer;
+
+import org.springframework.test.context.DynamicPropertyRegistry;
+
+/**
+ * RabbitMQ and Elasticsearch, the versions the platform runs on, started once per test JVM and
+ * shared by all test classes. Each test class uses its own system name, so their queues and
+ * indexes don't meet.
+ */
+public final class Infrastructure {
+
+    public static final RabbitMQContainer RABBIT = new RabbitMQContainer("rabbitmq:4.3-management");
+
+    public static final ElasticsearchContainer ELASTICSEARCH =
+            new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.6")
+                    .withEnv("xpack.security.enabled", "false")
+                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+
+    static {
+        RABBIT.start();
+        ELASTICSEARCH.start();
+    }
+
+    private Infrastructure() {
+    }
+
+    /** Points Spring Boot at the containers. */
+    public static void register(DynamicPropertyRegistry registry) {
+        registry.add("spring.rabbitmq.host", RABBIT::getHost);
+        registry.add("spring.rabbitmq.port", RABBIT::getAmqpPort);
+        registry.add("spring.rabbitmq.username", RABBIT::getAdminUsername);
+        registry.add("spring.rabbitmq.password", RABBIT::getAdminPassword);
+        registry.add("spring.elasticsearch.uris", () -> "http://" + ELASTICSEARCH.getHttpHostAddress());
+    }
+
+    /** A client of its own, for setting up and checking indexes outside a Spring context. */
+    public static ElasticsearchClient elasticsearch() {
+        Rest5Client restClient = Rest5Client.builder(new HttpHost("http", ELASTICSEARCH.getHost(), ELASTICSEARCH.getMappedPort(9200)))
+                .build();
+        return new ElasticsearchClient(new Rest5ClientTransport(restClient, new Jackson3JsonpMapper()));
+    }
+
+    /**
+     * Creates an index with the given mapping (JSON) and the alias the platform writes through,
+     * as the hosting provider's bootstrap does. Replaces an index left by an earlier run.
+     */
+    public static void createIndex(ElasticsearchClient client, String alias, String mappingJson) {
+        String index = alias + "-000001";
+        try {
+            client.indices().delete(d -> d.index(index).ignoreUnavailable(true));
+            client.indices().create(c -> c.index(index)
+                    .aliases(alias, a -> a.isWriteIndex(true))
+                    .mappings(m -> m.withJson(new StringReader(mappingJson))));
+        }
+        catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+    }
+}

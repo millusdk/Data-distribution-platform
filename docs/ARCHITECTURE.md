@@ -51,7 +51,7 @@ agree on it.
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
 | `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
 | `examples/example-service` | app | GraphQL schema and controller for products |
-| `build-logic` | Gradle included build | Convention plugins: `dataplatform.java-conventions`, `dataplatform.spring-library`, `dataplatform.spring-boot-application` |
+| `build-logic` | Gradle included build | Convention plugins: `dataplatform.java-conventions`, `dataplatform.spring-library`, `dataplatform.spring-boot-application`, `dataplatform.integration-test` (Testcontainers suite of the starters) |
 
 ## Consistency model
 
@@ -277,6 +277,5 @@ agree on it.
    id or a full entity type, and alias switching for mapping changes.
 4. **DLQ handling.** Add a shovel or endpoint to replay dead letters. The DLQ depth is reported
    (`dataplatform.loader.dlq.messages`); alerts on it belong to the hosting environment.
-5. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.
-6. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
+5. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
    teams can build loaders and services in their own repositories.

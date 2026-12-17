@@ -4,9 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.List;
 import java.util.Locale;
-import java.util.function.Supplier;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import io.micrometer.observation.ObservationRegistry;
@@ -39,11 +37,9 @@ import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.rabbit.annotation.RabbitListenerConfigurer;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerEndpoint;
-import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -86,21 +82,18 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     /**
-     * Uses the application's {@link EntityLoader} bean if it has one, otherwise an
-     * {@link HttpJsonEntityLoader} for {@code dataplatform.loader.source-url}.
+     * Processes events with the one {@link EntityLoader}: the application's own bean, or the
+     * {@link HttpJsonEntityLoader} for {@code dataplatform.loader.source-url}. With more than
+     * one loader bean, Spring stops the startup.
      */
     @Bean
     @ConditionalOnMissingBean
-    ChangeEventProcessor changeEventProcessor(LoaderProperties properties, ObjectProvider<EntityLoader<?>> loaderBeans,
-            ObjectProvider<RestClient.Builder> restClientBuilder,
-            ObjectProvider<ClientHttpRequestFactoryBuilder<?>> requestFactoryBuilder,
-            ObjectProvider<HttpClientSettings> httpClientSettings, ObjectProvider<SslBundles> sslBundles,
+    ChangeEventProcessor changeEventProcessor(LoaderProperties properties, EntityLoader<?> loader,
             JsonMapper jsonMapper, DocumentStore store, DocumentValidator validator) {
-        EntityLoader<?> loader = resolveLoader(properties, loaderBeans.orderedStream().toList(),
-                () -> httpLoader(properties, restClientBuilder.getIfAvailable(RestClient::builder),
-                        requestFactoryBuilder.getIfAvailable(ClientHttpRequestFactoryBuilder::detect),
-                        httpClientSettings.getIfAvailable(HttpClientSettings::defaults), sslBundles.getIfAvailable(),
-                        jsonMapper));
+        if (properties.sourceUrl() != null && !(loader instanceof HttpJsonEntityLoader)) {
+            throw new IllegalStateException("Configure either 'dataplatform.loader.source-url' or an EntityLoader "
+                    + "bean, not both (found " + loader.getClass().getName() + ")");
+        }
         LoaderProperties.Retry retry = properties.retry();
         log.info("Loading {} of system '{}' from queue {} into index {} ({} retries, {} to {} apart)",
                 properties.entityType(), properties.system(), properties.queueName(), properties.indexName(),
@@ -133,9 +126,30 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     /**
-     * The configuration-only loader. Its request factory starts from the application's HTTP
-     * client settings ({@code spring.http.clients.*}, e.g. an SSL bundle) with the loader's own
-     * timeouts, so a source that doesn't answer can't hold a consumer thread for minutes.
+     * The configuration-only loader, for {@code dataplatform.loader.source-url}, used when the
+     * application has no {@link EntityLoader} bean of its own.
+     */
+    @Bean
+    @ConditionalOnMissingBean(EntityLoader.class)
+    HttpJsonEntityLoader dataPlatformHttpEntityLoader(LoaderProperties properties,
+            ObjectProvider<RestClient.Builder> restClientBuilder,
+            ObjectProvider<ClientHttpRequestFactoryBuilder<?>> requestFactoryBuilder,
+            ObjectProvider<HttpClientSettings> httpClientSettings, ObjectProvider<SslBundles> sslBundles,
+            JsonMapper jsonMapper) {
+        if (properties.sourceUrl() == null) {
+            throw new IllegalStateException("Property 'dataplatform.loader.source-url' must be set (or provide an "
+                    + "EntityLoader bean) for entity type '" + properties.entityType() + "'");
+        }
+        return httpLoader(properties, restClientBuilder.getIfAvailable(RestClient::builder),
+                requestFactoryBuilder.getIfAvailable(ClientHttpRequestFactoryBuilder::detect),
+                httpClientSettings.getIfAvailable(HttpClientSettings::defaults), sslBundles.getIfAvailable(),
+                jsonMapper);
+    }
+
+    /**
+     * Builds the configuration-only loader. Its request factory starts from the application's
+     * HTTP client settings ({@code spring.http.clients.*}, e.g. an SSL bundle) with the loader's
+     * own timeouts, so a source that doesn't answer can't hold a consumer thread for minutes.
      */
     static HttpJsonEntityLoader httpLoader(LoaderProperties properties, RestClient.Builder builder,
             ClientHttpRequestFactoryBuilder<?> requestFactoryBuilder, HttpClientSettings settings,
@@ -171,26 +185,6 @@ public class DataPlatformLoaderAutoConfiguration {
                 (int) http.maxResponseSize().toBytes());
     }
 
-    static EntityLoader<?> resolveLoader(LoaderProperties properties, List<EntityLoader<?>> beans,
-            Supplier<EntityLoader<?>> httpLoader) {
-        if (beans.size() > 1) {
-            throw new IllegalStateException("A loader handles one entity type, but found " + beans.size()
-                    + " EntityLoader beans: " + beans.stream().map(b -> b.getClass().getName()).toList());
-        }
-        if (beans.size() == 1 && properties.sourceUrl() != null) {
-            throw new IllegalStateException("Configure either 'dataplatform.loader.source-url' or an EntityLoader "
-                    + "bean, not both (found " + beans.get(0).getClass().getName() + ")");
-        }
-        if (beans.size() == 1) {
-            return beans.get(0);
-        }
-        if (properties.sourceUrl() == null) {
-            throw new IllegalStateException("Property 'dataplatform.loader.source-url' must be set (or provide an "
-                    + "EntityLoader bean) for entity type '" + properties.entityType() + "'");
-        }
-        return httpLoader.get();
-    }
-
     /**
      * Moves events that failed for good to their dead-letter queue, with the reason in
      * headers, and logs a single line.
@@ -208,29 +202,6 @@ public class DataPlatformLoaderAutoConfiguration {
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMandatory(true);
         return new DeadLetterPublisher(template, properties.retry().deadLetterConfirmTimeout());
-    }
-
-    /**
-     * Turns on correlated publisher confirms and publisher returns for the loader's RabbitMQ
-     * connection, which {@link DeadLetterPublisher} needs. Simple confirms can't be combined
-     * with that and stop the startup.
-     */
-    @Bean
-    static BeanPostProcessor dataPlatformPublisherConfirms() {
-        return new BeanPostProcessor() {
-            @Override
-            public Object postProcessBeforeInitialization(Object bean, String beanName) {
-                if (bean instanceof CachingConnectionFactory connectionFactory) {
-                    if (connectionFactory.isSimplePublisherConfirms()) {
-                        throw new IllegalStateException("Loaders need correlated publisher confirms, but "
-                                + "spring.rabbitmq.publisher-confirm-type is simple");
-                    }
-                    connectionFactory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
-                    connectionFactory.setPublisherReturns(true);
-                }
-                return bean;
-            }
-        };
     }
 
     @Bean

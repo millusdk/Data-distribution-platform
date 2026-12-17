@@ -2,6 +2,7 @@ package com.example.dataplatform.service;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -143,97 +144,130 @@ public class DocumentRepository<T> {
      * the client's. For a client's search, use {@link #search(SearchArguments)}.
      */
     public DocumentPage<T> search(DocumentQuery query) {
-        int size = query.size() != null ? query.size() : properties.defaultPageSize();
-        if (query.after() != null && query.page() != null) {
-            throw new InvalidQueryException("page and after can't be combined: page with after pages from the cursor");
-        }
-        List<FieldValue> after = query.after() != null ? Cursor.decode(query.after()) : null;
-        int page = query.page() != null ? query.page() : 0;
-        if (size < 1 || size > properties.maxPageSize()) {
-            throw new InvalidQueryException("size must be between 1 and " + properties.maxPageSize());
-        }
-        if (page < 0 || (long) (page + 1) * size > MAX_RESULT_WINDOW) {
-            throw new InvalidQueryException("page is out of range: at most the first " + MAX_RESULT_WINDOW
-                    + " results can be paged by number; use the cursor (after) to read further");
-        }
-        int from = after != null ? 0 : page * size;
-        // One more than the page, to know whether more follow; within the result window
-        int fetch = Math.min(size + 1, MAX_RESULT_WINDOW - from);
-        boolean exactCount = Boolean.TRUE.equals(query.exactCount());
+        Paging paging = paging(query);
         if (query.text() != null && query.text().length() > properties.maxInputLength()) {
-            throw new InvalidQueryException(
-                    "search takes at most " + properties.maxInputLength() + " characters");
+            throw new InvalidQueryException("search takes at most " + properties.maxInputLength() + " characters");
         }
-        String timeout = properties.searchTimeout().toMillis() + "ms";
-        String keepAlive = properties.snapshotKeepAlive().toMillis() + "ms";
         try {
-            String snapshot = snapshotFor(query.snapshot(), keepAlive);
-            SearchResponse<T> response = client.search(s -> {
-                if (snapshot != null) {
-                    // A point-in-time search names no index. Its id names the indexes it was
-                    // opened on, and a client could pass one opened on an index this
-                    // repository doesn't own: the _index filter (alias names work) keeps
-                    // anything outside it out.
-                    s.pit(p -> p.id(snapshot).keepAlive(k -> k.time(keepAlive)));
-                }
-                else {
-                    s.index(index);
-                }
-                if (after != null) {
-                    s.searchAfter(after);
-                }
-                s.timeout(timeout)
-                        .from(from)
-                        .size(fetch)
-                        .trackTotalHits(t -> exactCount ? t.enabled(true) : t.count(properties.countLimit()))
-                        // The platform's own fields are never part of what a service returns
-                        .source(src -> src.filter(f -> f.excludes(DocumentMetadata.FIELD)))
-                        .query(q -> q.bool(b -> buildQuery(b, query, snapshot != null)));
-                addSort(s, query);
-                return s;
-            }, documentType);
-            if (response.timedOut()) {
-                // Elasticsearch stopped the search and returned what it had found so far;
-                // an incomplete page would look like a complete one, so refuse it
-                throw new SearchTimeoutException(index, properties.searchTimeout());
-            }
-            if (snapshot != null && hasMissingContext(response)) {
-                // Some shards no longer hold the snapshot; the rest would give a partial page
-                throw new SnapshotExpiredException();
-            }
-            TotalHits totalHits = response.hits().total();
-            long total = totalHits != null ? totalHits.value() : 0;
-            boolean totalExact = totalHits == null || totalHits.relation() == TotalHitsRelation.Eq;
-            List<Hit<T>> hits = response.hits().hits();
-            List<Hit<T>> pageHits = hits.size() > size ? hits.subList(0, size) : hits;
-            boolean hasNext = hits.size() > size
-                    // At the end of the result window no extra result could be fetched
-                    || (fetch == size && (!totalExact || total > from + size));
-            List<T> items = pageHits.stream().map(Hit::source).filter(Objects::nonNull).toList();
-            String cursor = pageHits.isEmpty() ? null : Cursor.encode(pageHits.get(pageHits.size() - 1).sort());
-            // Elasticsearch may hand out a new id for the snapshot; the latest one must be used
-            String nextSnapshot = snapshot == null ? null : response.pitId() != null ? response.pitId() : snapshot;
-            return new DocumentPage<>(items, PageInfo.of(after != null ? null : page, size, total, totalExact,
-                    hasNext, nextSnapshot, cursor));
+            String snapshot = snapshotFor(query.snapshot());
+            SearchResponse<T> response = client.search(s -> buildRequest(s, query, paging, snapshot), documentType);
+            return toPage(response, paging, snapshot);
         }
         catch (ElasticsearchException ex) {
-            if (query.snapshot() != null && query.snapshot().id() != null && isUnknownSnapshot(ex)) {
-                throw new SnapshotExpiredException();
-            }
-            if (after != null && ex.status() == 400) {
-                // Elasticsearch refuses sort values that don't fit the sort
-                throw new InvalidQueryException("cursor doesn't fit this search: use it with the same search, "
-                        + "filter and sort as the page it came from");
-            }
-            throw ex;
+            throw translate(ex, query, paging);
         }
         catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
     }
 
+    /**
+     * Which results a search returns.
+     *
+     * @param page  the page number, or {@code null} when paging by cursor
+     * @param size  results per page
+     * @param after the sort values to continue after, or {@code null} when paging by number
+     * @param from  how many results to skip
+     * @param fetch how many results to ask for: one more than the page, to know whether more
+     *              follow, but never beyond the result window
+     */
+    private record Paging(Integer page, int size, List<FieldValue> after, int from, int fetch) {
+    }
+
+    private Paging paging(DocumentQuery query) {
+        if (query.after() != null && query.page() != null) {
+            throw new InvalidQueryException("page and after can't be combined: page with after pages from the cursor");
+        }
+        List<FieldValue> after = query.after() != null ? Cursor.decode(query.after()) : null;
+        int size = query.size() != null ? query.size() : properties.defaultPageSize();
+        if (size < 1 || size > properties.maxPageSize()) {
+            throw new InvalidQueryException("size must be between 1 and " + properties.maxPageSize());
+        }
+        int page = query.page() != null ? query.page() : 0;
+        if (page < 0 || (long) (page + 1) * size > MAX_RESULT_WINDOW) {
+            throw new InvalidQueryException("page is out of range: at most the first " + MAX_RESULT_WINDOW
+                    + " results can be paged by number; use the cursor (after) to read further");
+        }
+        if (after != null) {
+            return new Paging(null, size, after, 0, size + 1);
+        }
+        int from = page * size;
+        return new Paging(page, size, null, from, Math.min(size + 1, MAX_RESULT_WINDOW - from));
+    }
+
+    private SearchRequest.Builder buildRequest(SearchRequest.Builder s, DocumentQuery query, Paging paging,
+            String snapshot) {
+        if (snapshot != null) {
+            // A point-in-time search names no index. Its id names the indexes it was opened on,
+            // and a client could pass one opened on an index this repository doesn't own: the
+            // _index filter in buildQuery (alias names work) keeps anything outside it out.
+            s.pit(p -> p.id(snapshot).keepAlive(k -> k.time(millis(properties.snapshotKeepAlive()))));
+        }
+        else {
+            s.index(index);
+        }
+        if (paging.after() != null) {
+            s.searchAfter(paging.after());
+        }
+        boolean exactCount = Boolean.TRUE.equals(query.exactCount());
+        s.timeout(millis(properties.searchTimeout()))
+                .from(paging.from())
+                .size(paging.fetch())
+                .trackTotalHits(t -> exactCount ? t.enabled(true) : t.count(properties.countLimit()))
+                // The platform's own fields are never part of what a service returns
+                .source(src -> src.filter(f -> f.excludes(DocumentMetadata.FIELD)))
+                .query(q -> q.bool(b -> buildQuery(b, query, snapshot != null)));
+        addSort(s, query);
+        return s;
+    }
+
+    private DocumentPage<T> toPage(SearchResponse<T> response, Paging paging, String snapshot) {
+        if (response.timedOut()) {
+            // Elasticsearch stopped the search and returned what it had found so far; an
+            // incomplete page would look like a complete one, so refuse it
+            throw new SearchTimeoutException(index, properties.searchTimeout());
+        }
+        if (snapshot != null && hasMissingContext(response)) {
+            // Some shards no longer hold the snapshot; the rest would give a partial page
+            throw new SnapshotExpiredException();
+        }
+        TotalHits totalHits = response.hits().total();
+        long total = totalHits != null ? totalHits.value() : 0;
+        boolean totalExact = totalHits == null || totalHits.relation() == TotalHitsRelation.Eq;
+        List<Hit<T>> hits = response.hits().hits();
+        int size = paging.size();
+        List<Hit<T>> pageHits = hits.size() > size ? hits.subList(0, size) : hits;
+        // A result beyond the page means more follow. At the end of the result window no extra
+        // result could be fetched, so there the total decides.
+        boolean atWindowEnd = paging.fetch() == size;
+        boolean hasNext = hits.size() > size || (atWindowEnd && (!totalExact || total > paging.from() + size));
+        List<T> items = pageHits.stream().map(Hit::source).filter(Objects::nonNull).toList();
+        String cursor = pageHits.isEmpty() ? null : Cursor.encode(pageHits.get(pageHits.size() - 1).sort());
+        // Elasticsearch may hand out a new id for the snapshot; the latest one must be used
+        String nextSnapshot = snapshot == null ? null : response.pitId() != null ? response.pitId() : snapshot;
+        return new DocumentPage<>(items,
+                PageInfo.of(paging.page(), size, total, totalExact, hasNext, nextSnapshot, cursor));
+    }
+
+    /** The client's mistakes as {@link InvalidQueryException}s; anything else unchanged. */
+    private static RuntimeException translate(ElasticsearchException ex, DocumentQuery query, Paging paging) {
+        if (query.snapshot() != null && query.snapshot().id() != null && isUnknownSnapshot(ex)) {
+            return new SnapshotExpiredException();
+        }
+        if (paging.after() != null && ex.status() == 400) {
+            // Elasticsearch refuses sort values that don't fit the sort
+            return new InvalidQueryException("cursor doesn't fit this search: use it with the same search, "
+                    + "filter and sort as the page it came from");
+        }
+        return ex;
+    }
+
+    private static String millis(Duration duration) {
+        return duration.toMillis() + "ms";
+    }
+
     /** The point in time to search on: the given one, a newly opened one, or none. */
-    private String snapshotFor(Snapshot snapshot, String keepAlive) throws IOException {
+    private String snapshotFor(Snapshot snapshot) throws IOException {
         if (snapshot == null) {
             return null;
         }
@@ -243,7 +277,7 @@ public class DocumentRepository<T> {
             }
             return snapshot.id();
         }
-        return client.openPointInTime(o -> o.index(index).keepAlive(k -> k.time(keepAlive))).id();
+        return client.openPointInTime(o -> o.index(index).keepAlive(k -> k.time(millis(properties.snapshotKeepAlive())))).id();
     }
 
     /**

@@ -1,0 +1,2 @@
+org.springframework.boot.EnvironmentPostProcessor=\
+com.example.dataplatform.loader.autoconfigure.PublisherConfirmDefaults

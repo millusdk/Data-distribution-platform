@@ -125,7 +125,11 @@ http://localhost:9200 (try `/dp-example-product/_search`).
 4. **Service.** Create a Spring Boot app that depends on `dataplatform-service-spring-boot-starter`.
    - Add the index definition (settings and mappings) as `src/main/resources/elasticsearch/<entityType>.json`
      and register it under `dataplatform.service.indexes`. The service creates the index on startup.
-   - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`.
+   - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`. The index must be
+     one of `dataplatform.service.indexes`; any other name stops the startup, so a typo can't
+     quietly return empty results. If an index disappears while the service runs, reads fail
+     with "Data is temporarily unavailable" (logged as an error) rather than return nothing.
+     Restarting the service recreates it empty; a resync from the source refills it.
    - Add a schema under `src/main/resources/graphql/` plus `@QueryMapping` controllers. You can use
      the shared types in your schema: `PageInfo`, the filter inputs and `SortDirection`.
    - For filtering and sorting, see [Searching](#searching).

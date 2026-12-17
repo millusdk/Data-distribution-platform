@@ -172,6 +172,21 @@ class DocumentRepositoryTest {
         verifyNoInteractions(client);
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void missingIndexIsAnErrorNotAnEmptyResult() throws Exception {
+        ElasticsearchException missing = error(404, "index_not_found_exception");
+        when(client.search(anyRequest(), eq(Doc.class))).thenThrow(missing);
+        when(client.get(any(Function.class), eq(Doc.class))).thenThrow(missing);
+        when(client.mget(any(Function.class), eq(Doc.class))).thenThrow(missing);
+
+        assertThatExceptionOfType(ElasticsearchException.class)
+                .isThrownBy(() -> repository.search(DocumentQuery.text("lamp", null, null)));
+        assertThatExceptionOfType(ElasticsearchException.class).isThrownBy(() -> repository.findById("1"));
+        assertThatExceptionOfType(ElasticsearchException.class)
+                .isThrownBy(() -> repository.findAllById(List.of("1", "2")));
+    }
+
     private static DocumentQuery query(Snapshot snapshot) {
         return new DocumentQuery(null, null, null, 1, 10, snapshot);
     }

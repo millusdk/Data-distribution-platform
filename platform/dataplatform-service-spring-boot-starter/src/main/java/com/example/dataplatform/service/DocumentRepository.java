@@ -24,8 +24,9 @@ import com.example.dataplatform.service.query.Sort;
 /**
  * Read-only access to the documents of one index (alias) in the storage layer.
  * <p>
- * Create instances through {@link DocumentRepositoryFactory}. If the index does not exist
- * yet (no data loaded), reads return empty results instead of failing.
+ * Create instances through {@link DocumentRepositoryFactory}, for an index the service owns.
+ * The service creates its indexes at startup, so a missing index means it was deleted: reads
+ * then fail ({@code index_not_found_exception}), rather than look like an index without data.
  *
  * @param <T> document type, deserialized from the stored JSON
  */
@@ -62,12 +63,6 @@ public class DocumentRepository<T> {
                     documentType);
             return response.found() ? Optional.ofNullable(response.source()) : Optional.empty();
         }
-        catch (ElasticsearchException ex) {
-            if (isIndexMissing(ex)) {
-                return Optional.empty();
-            }
-            throw ex;
-        }
         catch (IOException ex) {
             throw new UncheckedIOException(ex);
         }
@@ -92,12 +87,6 @@ public class DocumentRepository<T> {
                 }
             });
             return result;
-        }
-        catch (ElasticsearchException ex) {
-            if (isIndexMissing(ex)) {
-                return Map.of();
-            }
-            throw ex;
         }
         catch (IOException ex) {
             throw new UncheckedIOException(ex);
@@ -159,9 +148,6 @@ public class DocumentRepository<T> {
             return new DocumentPage<>(items, PageInfo.of(page, size, total, nextSnapshot));
         }
         catch (ElasticsearchException ex) {
-            if (isIndexMissing(ex)) {
-                return DocumentPage.empty(page, size);
-            }
             if (query.snapshot() != null && query.snapshot().id() != null && isUnknownSnapshot(ex)) {
                 throw new SnapshotExpiredException();
             }
@@ -243,9 +229,5 @@ public class DocumentRepository<T> {
                             .anyMatch(cause -> "search_context_missing_exception".equals(cause.type()));
         }
         return ex.status() == 400 && "illegal_argument_exception".equals(ex.error().type());
-    }
-
-    private static boolean isIndexMissing(ElasticsearchException ex) {
-        return ex.status() == 404 && "index_not_found_exception".equals(ex.error().type());
     }
 }

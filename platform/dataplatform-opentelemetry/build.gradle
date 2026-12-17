@@ -1,0 +1,12 @@
+// OpenTelemetry setup shared by loaders and services: metrics and traces over OTLP, export off
+// until an environment configures an endpoint, and Elasticsearch client calls as spans.
+plugins {
+    id 'dataplatform.spring-library'
+}
+
+dependencies {
+    api libs.spring.boot.starter.opentelemetry
+    // Traces the Elasticsearch client when the application has one (loaders and services do)
+    compileOnly libs.spring.boot.starter.elasticsearch
+    testImplementation libs.spring.boot.starter.elasticsearch
+}

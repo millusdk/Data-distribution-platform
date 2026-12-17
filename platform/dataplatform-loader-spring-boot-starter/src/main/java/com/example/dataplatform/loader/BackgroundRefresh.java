@@ -8,6 +8,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -29,16 +31,31 @@ public class BackgroundRefresh implements SmartLifecycle {
 
     static final String ORIGIN = "background-refresh";
 
+    /**
+     * Observation of one run: a timer per outcome ({@code queued}, {@code busy},
+     * {@code nothing_due}, {@code failed}) and a span with the number of entities queued.
+     */
+    public static final String OBSERVATION = "dataplatform.loader.refresh";
+
+
     private final RabbitOperations rabbit;
     private final RefreshCandidates candidates;
     private final EntityRefresher refresher;
     private final LoaderProperties properties;
     private final Clock clock;
+    private final ObservationRegistry observations;
 
     private ScheduledExecutorService scheduler;
 
     public BackgroundRefresh(RabbitOperations rabbit, RefreshCandidates candidates, EntityRefresher refresher,
             LoaderProperties properties, Clock clock) {
+        this(rabbit, candidates, refresher, properties, clock, ObservationRegistry.NOOP);
+    }
+
+    /** @param observations where each run's observation ({@value #OBSERVATION}) is reported */
+    public BackgroundRefresh(RabbitOperations rabbit, RefreshCandidates candidates, EntityRefresher refresher,
+            LoaderProperties properties, Clock clock, ObservationRegistry observations) {
+        this.observations = observations;
         this.rabbit = rabbit;
         this.candidates = candidates;
         this.refresher = refresher;
@@ -48,27 +65,46 @@ public class BackgroundRefresh implements SmartLifecycle {
 
     /** One run: queues a batch of refreshes if the queue is empty. Never throws. */
     public void run() {
+        Observation observation = Observation.createNotStarted(OBSERVATION, observations)
+                .parentObservation(null)
+                .contextualName("refresh " + properties.entityType())
+                .lowCardinalityKeyValue("dp.system", properties.system())
+                .lowCardinalityKeyValue("dp.entity_type", properties.entityType())
+                .start();
+        try (Observation.Scope scope = observation.openScope()) {
+            observation.lowCardinalityKeyValue("dp.outcome", runOnce(observation));
+        }
+        finally {
+            observation.stop();
+        }
+    }
+
+    private String runOnce(Observation observation) {
         try {
             String queue = properties.queueName();
             long waiting = rabbit.execute(channel -> channel.queueDeclarePassive(queue).getMessageCount());
             if (waiting > 0) {
                 log.debug("Background refresh skipped: {} event(s) wait in {}", waiting, queue);
-                return;
+                return "busy";
             }
             LoaderProperties.Refresh refresh = properties.refresh();
             Instant refreshedBefore = clock.instant().minus(refresh.minAge());
             List<String> ids = candidates.oldest(refreshedBefore, refresh.batchSize());
             if (ids.isEmpty()) {
                 log.debug("Background refresh: no {} refreshed before {}", properties.entityType(), refreshedBefore);
-                return;
+                return "nothing_due";
             }
             refresher.refresh(ids, ORIGIN);
+            observation.highCardinalityKeyValue("dp.queued", Integer.toString(ids.size()));
             log.info("Background refresh: queued {} {}(s) last refreshed before {}", ids.size(),
                     properties.entityType(), refreshedBefore);
+            return "queued";
         }
         catch (RuntimeException ex) {
             // Broker or Elasticsearch unavailable: the next run tries again
             log.warn("Background refresh failed: {}", ex.toString());
+            observation.error(ex);
+            return "failed";
         }
     }
 

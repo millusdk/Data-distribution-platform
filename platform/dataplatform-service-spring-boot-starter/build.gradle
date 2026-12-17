@@ -11,4 +11,6 @@ dependencies {
     api libs.spring.boot.starter.elasticsearch
     api libs.spring.boot.starter.jackson
     api libs.spring.boot.starter.actuator
+    // Metrics and traces over OpenTelemetry (OTLP)
+    api project(':platform:dataplatform-opentelemetry')
 }

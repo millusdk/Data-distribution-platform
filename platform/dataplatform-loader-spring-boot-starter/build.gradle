@@ -16,4 +16,6 @@ dependencies {
     // Optional validation of loaded documents against a JSON Schema
     implementation libs.json.schema.validator
     api libs.spring.boot.starter.actuator
+    // Metrics and traces over OpenTelemetry (OTLP)
+    api project(':platform:dataplatform-opentelemetry')
 }

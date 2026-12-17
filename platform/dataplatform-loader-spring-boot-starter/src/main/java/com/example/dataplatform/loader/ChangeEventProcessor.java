@@ -44,7 +44,15 @@ public class ChangeEventProcessor {
         this.validator = validator;
     }
 
-    public void process(ChangeEvent event) {
+    /** What processing an event did with its document. */
+    public enum Outcome {
+        /** The entity exists: its current state was stored. */
+        STORED,
+        /** The entity no longer exists: its document was removed. */
+        REMOVED
+    }
+
+    public Outcome process(ChangeEvent event) {
         if (!properties.entityType().equals(event.entityType())) {
             throw new UnprocessableEventException("Event for entity type '" + event.entityType()
                     + "' on the queue of entity type '" + properties.entityType() + "'");
@@ -58,13 +66,14 @@ public class ChangeEventProcessor {
         Optional<?> document = loader.fetch(documentId);
         if (document.isEmpty()) {
             store.delete(index, documentId);
-            log.info("Removed {} {}: it no longer exists (event {}, {})",
+            log.debug("Removed {} {}: it no longer exists (event {}, {})",
                     event.entityType(), event.entityId(), event.eventId(), event.changeType());
-            return;
+            return Outcome.REMOVED;
         }
         validator.validate(documentId, document.get());
         store.upsert(index, documentId, document.get());
-        log.info("Stored {} {} (event {}, {})",
+        log.debug("Stored {} {} (event {}, {})",
                 event.entityType(), event.entityId(), event.eventId(), event.changeType());
+        return Outcome.STORED;
     }
 }

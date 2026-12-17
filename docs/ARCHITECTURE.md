@@ -45,6 +45,7 @@ agree on it.
 | Module | Kind | Contents |
 |---|---|---|
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent`, `ChangeType` and `Topology` naming conventions. The contract for publishers. |
+| `platform/dataplatform-opentelemetry` | Spring library | OpenTelemetry for loaders and services (both starters depend on it): OTLP export of metrics and traces, off until an endpoint is configured (`ExportDefaults`), and Elasticsearch client calls as spans (`ElasticsearchTracingAutoConfiguration`) |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
 | `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
@@ -274,9 +275,8 @@ agree on it.
    plus `mandatory`, so events are not lost when the broker is briefly unavailable.
 3. **Resync and reindex tooling.** Add a loader admin endpoint (on top of `EntityRefresher`) to resync one
    id or a full entity type, and alias switching for mapping changes.
-4. **DLQ handling.** Add alerts on DLQ depth and a shovel or endpoint to replay dead letters.
-5. **Observability.** Add Micrometer counters (processed, removed, failed) and timers per
-   entity type (retries included), plus tracing from event to index.
-6. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.
-7. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
+4. **DLQ handling.** Add a shovel or endpoint to replay dead letters. The DLQ depth is reported
+   (`dataplatform.loader.dlq.messages`); alerts on it belong to the hosting environment.
+5. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.
+6. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
    teams can build loaders and services in their own repositories.

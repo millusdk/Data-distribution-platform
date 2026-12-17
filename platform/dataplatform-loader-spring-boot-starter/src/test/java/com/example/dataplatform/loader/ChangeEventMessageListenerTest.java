@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.same;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -13,10 +14,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 
 import com.example.dataplatform.events.ChangeEvent;
 import com.rabbitmq.client.Channel;
 import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.amqp.core.Message;
@@ -112,6 +116,39 @@ class ChangeEventMessageListenerTest {
         // The queue's dead-letter exchange takes over
         verify(channel).basicReject(TAG, false);
         verify(channel, never()).basicAck(anyLong(), anyBoolean());
+    }
+
+    @Test
+    void theEventIsInTheLoggingContextWhileItIsProcessed() throws Exception {
+        Map<String, String> seen = new HashMap<>();
+        doAnswer(invocation -> {
+            seen.putAll(MDC.getCopyOfContextMap());
+            throw new IllegalStateException("source down");
+        }).when(processor).process(any());
+        Message message = message("{\"eventId\":\"e-7\",\"entityType\":\"item\",\"entityId\":\"42\"}", null);
+        message.getMessageProperties().setMessageId("m-1");
+
+        listener.onMessage(message, channel);
+
+        assertThat(seen).containsEntry("messageId", "m-1").containsEntry("eventId", "e-7")
+                .containsEntry("entityType", "item").containsEntry("entityId", "42");
+        assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
+    }
+
+    @Test
+    void aMalformedMessageHasItsMessageIdInTheLoggingContext() throws Exception {
+        Map<String, String> seen = new HashMap<>();
+        doAnswer(invocation -> {
+            seen.putAll(MDC.getCopyOfContextMap());
+            return null;
+        }).when(deadLetters).publish(any(), any(), anyLong());
+        Message message = message("not json", null);
+        message.getMessageProperties().setMessageId("m-2");
+
+        listener.onMessage(message, channel);
+
+        assertThat(seen).containsOnly(Map.entry("messageId", "m-2"));
+        assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
     }
 
     @Test

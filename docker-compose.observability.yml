@@ -1,0 +1,32 @@
+# Metrics and traces for the local stack: Grafana with an OpenTelemetry collector, Tempo
+# (traces) and Prometheus (metrics) in one container. Add it to the examples:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile examples up -d --build
+#
+# Grafana: http://localhost:3000 (Explore → Tempo for traces, Prometheus for metrics).
+# In the hosting environment, the provider configures these endpoints instead.
+services:
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.11.1
+    ports:
+      - "3000:3000"   # Grafana
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+
+  example-loader:
+    environment: &otlp
+      MANAGEMENT_OTLP_METRICS_EXPORT_URL: http://otel-lgtm:4318/v1/metrics
+      MANAGEMENT_OTLP_METRICS_EXPORT_STEP: 15s
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://otel-lgtm:4318/v1/traces
+      # Every trace locally; Spring Boot samples 10% by default
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: "1.0"
+    depends_on:
+      otel-lgtm:
+        condition: service_started
+
+  example-service:
+    environment: *otlp
+    depends_on:
+      otel-lgtm:
+        condition: service_started

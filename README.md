@@ -269,6 +269,78 @@ That catches a difference between what the hosting provider applied and what the
 expects before a client sees errors. If Elasticsearch can't be reached, the check retries with
 a growing delay for `index-check-timeout` (2 minutes) before the startup fails.
 
+### Logging
+
+A loader logs at INFO only what needs attention or describes its setup: its configuration at
+startup, the background refresh, retries (WARN) and dead letters (WARN). Events that are stored
+or removed as expected are logged at DEBUG, so an initial load or resync of millions of events
+doesn't flood the log; set `logging.level.com.example.dataplatform.loader.ChangeEventProcessor`
+to `DEBUG` to see them.
+
+While a message is handled, the logging MDC holds `messageId` and, once the event is parsed,
+`eventId`, `entityType` and `entityId`. Every line logged meanwhile carries them, also stack
+traces from the HTTP client or Elasticsearch. The default console pattern doesn't print the MDC;
+structured logging writes it as fields, which is what log platforms ingest:
+
+```yaml
+logging:
+  structured:
+    format:
+      console: ecs   # or logstash, gelf
+```
+
+The local stack keeps plain text logs for readability.
+
+### Metrics and traces
+
+Loaders and services report metrics and traces through OpenTelemetry (OTLP), from the starters;
+an application needs no code or dependencies for it. The application's `spring.application.name`
+is its service name.
+
+**What a loader reports.** Each event is one trace, `process <entityType>`, with the fetch from
+the source system (`http get`) and the Elasticsearch write or delete as child spans. The span
+holds the message id, event id and entity id; the trace and span ids are also in the logging
+MDC. The trace starts in the loader: a trace context the internal system sends with the message
+(such as a `traceparent` header) is not continued, so a publisher's traces and the platform's
+stay apart. Loaders refuse to start with `spring.rabbitmq.listener.simple.observation-enabled`,
+which would continue it. In the other direction, the loader sends its trace context to the
+source system (a `traceparent` header on the fetch), so a source system that traces its requests
+can link them to the platform's trace.
+
+| Metric | Type | Tags | Meaning |
+|---|---|---|---|
+| `dataplatform.loader.event` | timer | `dp.system`, `dp.entity_type`, `dp.outcome` | Events handled, and how long each took. Outcomes: `stored`, `removed`, `retried`, `dead_lettered`, `rejected` (dead-lettering failed; left to the queue's own dead-lettering), `failed` (the listener itself failed; redelivered) |
+| `dataplatform.loader.refresh` | timer | `dp.system`, `dp.entity_type`, `dp.outcome` | Background refresh runs. Outcomes: `queued`, `busy` (events waiting), `nothing_due`, `failed` |
+| `dataplatform.loader.queue.messages` | gauge | `dp.system`, `dp.entity_type` | Messages waiting in the loader's queue, checked every 30 seconds |
+| `dataplatform.loader.dlq.messages` | gauge | `dp.system`, `dp.entity_type` | Messages in the dead-letter queue, e.g. to alert when it is not empty |
+
+Spring Boot's own metrics (JVM, HTTP client, RabbitMQ connections) come along.
+
+**What a service reports.** Each request is a trace: `http post /graphql`, the GraphQL operation
+and fields, and every Elasticsearch call (search, get, point in time). Search queries are not
+recorded in spans, as they can contain client input. Metrics: Spring Boot's HTTP server and
+GraphQL timers.
+
+**Configuring an environment.** Export is off until the environment says where to send it, so an
+application without a collector doesn't log connection errors. The hosting provider sets:
+
+| Property (environment variable) | Example |
+|---|---|
+| `management.otlp.metrics.export.url` (`MANAGEMENT_OTLP_METRICS_EXPORT_URL`) | `http://collector:4318/v1/metrics` |
+| `management.opentelemetry.tracing.export.otlp.endpoint` (`MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT`) | `http://collector:4318/v1/traces` |
+| `management.tracing.sampling.probability` (`MANAGEMENT_TRACING_SAMPLING_PROBABILITY`) | `0.1` (Spring Boot's default): one trace in ten. Metrics count every event whatever the sampling. |
+
+**Locally**, `docker-compose.observability.yml` adds Grafana with a collector, Tempo and
+Prometheus (`grafana/otel-lgtm`), and points the example loader and service at it with every
+trace sampled:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.observability.yml --profile examples up -d --build
+```
+
+Open http://localhost:3000, then Explore: Tempo for traces (search for `process product`),
+Prometheus for metrics (`dataplatform_loader_event_milliseconds_count`).
+
 ### Processing events one at a time
 
 By default a loader processes events concurrently (`spring.rabbitmq.listener.simple.*`), and

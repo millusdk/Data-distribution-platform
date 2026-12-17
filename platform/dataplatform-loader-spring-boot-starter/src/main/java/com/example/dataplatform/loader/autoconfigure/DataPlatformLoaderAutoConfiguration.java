@@ -3,11 +3,13 @@ package com.example.dataplatform.loader.autoconfigure;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import io.micrometer.observation.ObservationRegistry;
 import com.example.dataplatform.events.Topology;
 import com.example.dataplatform.loader.BackgroundRefresh;
 import com.example.dataplatform.loader.ChangeEventMessageListener;
@@ -17,6 +19,7 @@ import com.example.dataplatform.loader.DocumentStore;
 import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
 import com.example.dataplatform.loader.ElasticsearchRefreshCandidates;
+import com.example.dataplatform.loader.QueueDepthGauges;
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.EntityRefresher;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
@@ -67,6 +70,12 @@ public class DataPlatformLoaderAutoConfiguration {
 
     /** Spring's in-process listener retry, which loaders don't use (see {@link LoaderProperties.Retry}). */
     static final String LISTENER_RETRY_PROPERTY = "spring.rabbitmq.listener.simple.retry.enabled";
+
+    /**
+     * Spring AMQP's listener observation, which would continue the publisher's trace. Loaders
+     * start a new trace per event instead (see {@link ChangeEventMessageListener}).
+     */
+    static final String LISTENER_OBSERVATION_PROPERTY = "spring.rabbitmq.listener.simple.observation-enabled";
 
     private static final Logger log = LoggerFactory.getLogger(DataPlatformLoaderAutoConfiguration.class);
 
@@ -227,8 +236,11 @@ public class DataPlatformLoaderAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     ChangeEventMessageListener changeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
-            LoaderProperties properties, DeadLetterPublisher deadLetters) {
-        return new ChangeEventMessageListener(jsonMapper, processor, properties.retry(), deadLetters);
+            LoaderProperties properties, DeadLetterPublisher deadLetters,
+            ObjectProvider<ObservationRegistry> observations) {
+        return new ChangeEventMessageListener(jsonMapper, processor, properties.retry(), deadLetters,
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP), properties.system(),
+                properties.entityType());
     }
 
     /**
@@ -247,6 +259,10 @@ public class DataPlatformLoaderAutoConfiguration {
         if (environment.getProperty(LISTENER_RETRY_PROPERTY, Boolean.class, false)) {
             throw new IllegalStateException("Remove '" + LISTENER_RETRY_PROPERTY + "': loaders retry failed events "
                     + "through the broker, configured with 'dataplatform.loader.retry.*'");
+        }
+        if (environment.getProperty(LISTENER_OBSERVATION_PROPERTY, Boolean.class, false)) {
+            throw new IllegalStateException("Remove '" + LISTENER_OBSERVATION_PROPERTY + "': loaders start a new "
+                    + "trace for each event and do not continue the publisher's trace");
         }
         return registrar -> {
             SimpleRabbitListenerEndpoint endpoint = new SimpleRabbitListenerEndpoint();
@@ -277,13 +293,20 @@ public class DataPlatformLoaderAutoConfiguration {
         return new ElasticsearchRefreshCandidates(client, properties.indexName());
     }
 
+    /** Gauges of the messages in the loader's queue and dead-letter queue, checked every 30 seconds. */
+    @Bean
+    QueueDepthGauges dataPlatformQueueDepthGauges(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
+        return new QueueDepthGauges(rabbitTemplate, properties, Duration.ofSeconds(30));
+    }
+
     /** Refreshes the oldest documents while the queue is empty, see {@link LoaderProperties.Refresh}. */
     @Bean
     @ConditionalOnProperty(prefix = "dataplatform.loader.refresh", name = "enabled", havingValue = "true",
             matchIfMissing = true)
     BackgroundRefresh dataPlatformBackgroundRefresh(RabbitTemplate rabbitTemplate, RefreshCandidates candidates,
-            EntityRefresher refresher, LoaderProperties properties) {
-        return new BackgroundRefresh(rabbitTemplate, candidates, refresher, properties, Clock.systemUTC());
+            EntityRefresher refresher, LoaderProperties properties, ObjectProvider<ObservationRegistry> observations) {
+        return new BackgroundRefresh(rabbitTemplate, candidates, refresher, properties, Clock.systemUTC(),
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /** Checks that the bootstrap created this loader's queues; stops the startup if not. */

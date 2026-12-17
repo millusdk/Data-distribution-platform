@@ -27,6 +27,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.ChannelCallback;
+import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+
 import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
@@ -73,6 +77,22 @@ class BackgroundRefreshTest {
         assertThatIllegalStateException()
                 .isThrownBy(() -> new LoaderProperties.Refresh(true, Duration.ofMinutes(1), 100, Duration.ofDays(-1)))
                 .withMessageContaining("refresh.min-age");
+    }
+
+    @Test
+    void eachRunIsObservedWithItsOutcome() {
+        SimpleMeterRegistry meters = new SimpleMeterRegistry();
+        ObservationRegistry observations = ObservationRegistry.create();
+        observations.observationConfig().observationHandler(new DefaultMeterObservationHandler(meters));
+        BackgroundRefresh observed = new BackgroundRefresh(rabbit, candidates,
+                new EntityRefresher(rabbit, JsonMapper.shared(), properties), properties,
+                Clock.fixed(NOW, ZoneOffset.UTC), observations);
+        queued(3);
+
+        observed.run();
+
+        assertThat(meters.find(BackgroundRefresh.OBSERVATION)
+                .tags("dp.entity_type", "customer", "dp.outcome", "busy").timer().count()).isEqualTo(1);
     }
 
     @Test

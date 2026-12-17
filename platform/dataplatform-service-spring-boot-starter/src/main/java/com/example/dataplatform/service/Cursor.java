@@ -48,7 +48,7 @@ final class Cursor {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(JSON.writeValueAsBytes(array));
     }
 
-    /** @throws IllegalArgumentException when {@code cursor} is not one this class wrote */
+    /** @throws InvalidQueryException when {@code cursor} is not one this class wrote */
     static List<FieldValue> decode(String cursor) {
         if (cursor == null || cursor.isBlank() || cursor.length() > MAX_LENGTH) {
             throw invalid();
@@ -92,7 +92,7 @@ final class Cursor {
         throw invalid();
     }
 
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException("cursor is not valid: pass the cursor of a previous page unchanged");
+    private static InvalidQueryException invalid() {
+        return new InvalidQueryException("cursor is not valid: pass the cursor of a previous page unchanged");
     }
 }

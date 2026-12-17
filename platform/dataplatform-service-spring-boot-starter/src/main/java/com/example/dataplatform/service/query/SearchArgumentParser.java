@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import com.example.dataplatform.service.InvalidQueryException;
 import com.example.dataplatform.service.query.QueryFields.Field;
 import com.example.dataplatform.service.query.QueryFields.Type;
 
@@ -27,7 +28,7 @@ import com.example.dataplatform.service.query.QueryFields.Type;
  * }</pre>
  *
  * Invalid input (unknown field, operator not supported by the field's type, too deep or too
- * many conditions) is rejected with an {@link IllegalArgumentException}, which the starter
+ * many conditions) is rejected with an {@link InvalidQueryException}, which the starter
  * reports to the client as a bad request.
  */
 public class SearchArgumentParser {
@@ -78,14 +79,14 @@ public class SearchArgumentParser {
             return List.of();
         }
         if (input.size() > MAX_SORT_CRITERIA) {
-            throw new IllegalArgumentException("sort accepts at most " + MAX_SORT_CRITERIA + " criteria");
+            throw new InvalidQueryException("sort accepts at most " + MAX_SORT_CRITERIA + " criteria");
         }
         List<Sort> sort = new ArrayList<>();
         for (Map<String, ?> criterion : input) {
             String name = String.valueOf(criterion.get("field"));
             Field field = fields.sortField(name)
                     .filter(Field::sortable)
-                    .orElseThrow(() -> new IllegalArgumentException("Cannot sort on " + name));
+                    .orElseThrow(() -> new InvalidQueryException("Cannot sort on " + name));
             Object direction = criterion.get("direction");
             sort.add(new Sort(field.path(), direction == null || "ASC".equals(String.valueOf(direction))));
         }
@@ -94,7 +95,7 @@ public class SearchArgumentParser {
 
     private Filter parseObject(QueryFields fields, Map<String, ?> input, int depth, int[] count) {
         if (depth > maxDepth) {
-            throw new IllegalArgumentException("filter is nested more than " + maxDepth + " levels deep");
+            throw new InvalidQueryException("filter is nested more than " + maxDepth + " levels deep");
         }
         List<Filter> parts = new ArrayList<>();
         for (Map.Entry<String, ?> entry : input.entrySet()) {
@@ -109,13 +110,13 @@ public class SearchArgumentParser {
                 case "not" -> {
                     Filter inner = parseObject(fields, asMap(key, value), depth + 1, count);
                     if (inner == null) {
-                        throw new IllegalArgumentException("'not' needs a condition");
+                        throw new InvalidQueryException("'not' needs a condition");
                     }
                     parts.add(new Filter.Not(inner));
                 }
                 default -> {
                     Field field = fields.field(key)
-                            .orElseThrow(() -> new IllegalArgumentException("Cannot filter on '" + key + "'"));
+                            .orElseThrow(() -> new InvalidQueryException("Cannot filter on '" + key + "'"));
                     parts.addAll(parseField(field, asMap(key, value), count));
                 }
             }
@@ -125,7 +126,7 @@ public class SearchArgumentParser {
 
     private List<Filter> parseList(QueryFields fields, String key, Object value, int depth, int[] count) {
         if (!(value instanceof List<?> list)) {
-            throw new IllegalArgumentException("'" + key + "' must be a list of filters");
+            throw new InvalidQueryException("'" + key + "' must be a list of filters");
         }
         List<Filter> filters = new ArrayList<>();
         for (Object item : list) {
@@ -135,7 +136,7 @@ public class SearchArgumentParser {
             }
         }
         if (filters.isEmpty()) {
-            throw new IllegalArgumentException("'" + key + "' needs at least one condition");
+            throw new InvalidQueryException("'" + key + "' needs at least one condition");
         }
         return filters;
     }
@@ -153,7 +154,7 @@ public class SearchArgumentParser {
                 continue;
             }
             if (++count[0] > maxConditions) {
-                throw new IllegalArgumentException("filter has more than " + maxConditions + " conditions");
+                throw new InvalidQueryException("filter has more than " + maxConditions + " conditions");
             }
             switch (op) {
                 case "eq" -> filters.add(new Filter.Equals(exactPath(field, op), value(field, value)));
@@ -168,7 +169,7 @@ public class SearchArgumentParser {
                     }
                     String prefix = text(field, value);
                     if (prefix.length() < minPrefixLength) {
-                        throw new IllegalArgumentException("'prefix' on '" + field.name() + "' needs at least "
+                        throw new InvalidQueryException("'prefix' on '" + field.name() + "' needs at least "
                                 + minPrefixLength + " characters");
                     }
                     filters.add(new Filter.Prefix(field.path(), prefix));
@@ -211,10 +212,10 @@ public class SearchArgumentParser {
 
     private List<Object> values(Field field, Object value) {
         if (!(value instanceof List<?> list)) {
-            throw new IllegalArgumentException("'in' on '" + field.name() + "' must be a list");
+            throw new InvalidQueryException("'in' on '" + field.name() + "' must be a list");
         }
         if (list.isEmpty() || list.size() > MAX_IN_VALUES) {
-            throw new IllegalArgumentException(
+            throw new InvalidQueryException(
                     "'in' on '" + field.name() + "' needs between 1 and " + MAX_IN_VALUES + " values");
         }
         return list.stream().map(v -> value(field, v)).toList();
@@ -226,7 +227,7 @@ public class SearchArgumentParser {
             case DATE_TIME -> dateTime(field, value);
             case BOOLEAN -> {
                 if (!(value instanceof Boolean)) {
-                    throw new IllegalArgumentException("'" + field.name() + "' takes true or false");
+                    throw new InvalidQueryException("'" + field.name() + "' takes true or false");
                 }
                 yield value;
             }
@@ -238,7 +239,7 @@ public class SearchArgumentParser {
     private String text(Field field, Object value) {
         String text = String.valueOf(value);
         if (text.length() > maxInputLength) {
-            throw new IllegalArgumentException("Values for '" + field.name() + "' may have at most "
+            throw new InvalidQueryException("Values for '" + field.name() + "' may have at most "
                     + maxInputLength + " characters");
         }
         return text;
@@ -246,7 +247,7 @@ public class SearchArgumentParser {
 
     private static Double number(Field field, Object value) {
         if (!(value instanceof Number number)) {
-            throw new IllegalArgumentException("'" + field.name() + "' takes numbers");
+            throw new InvalidQueryException("'" + field.name() + "' takes numbers");
         }
         return number.doubleValue();
     }
@@ -263,7 +264,7 @@ public class SearchArgumentParser {
                 return text;
             }
             catch (DateTimeParseException ex2) {
-                throw new IllegalArgumentException("'" + field.name() + "' takes ISO-8601 dates, such as "
+                throw new InvalidQueryException("'" + field.name() + "' takes ISO-8601 dates, such as "
                         + "2026-12-16 or 2026-12-16T10:15:30Z, but got: " + text);
             }
         }
@@ -272,7 +273,7 @@ public class SearchArgumentParser {
     @SuppressWarnings("unchecked")
     private static Map<String, ?> asMap(String key, Object value) {
         if (!(value instanceof Map<?, ?> map)) {
-            throw new IllegalArgumentException("'" + key + "' must be an object");
+            throw new InvalidQueryException("'" + key + "' must be an object");
         }
         return (Map<String, ?>) map;
     }
@@ -285,8 +286,8 @@ public class SearchArgumentParser {
         };
     }
 
-    private static IllegalArgumentException unsupported(Field field, String op) {
-        return new IllegalArgumentException("Operator '" + op + "' is not supported on '" + field.name() + "' ("
+    private static InvalidQueryException unsupported(Field field, String op) {
+        return new InvalidQueryException("Operator '" + op + "' is not supported on '" + field.name() + "' ("
                 + field.type().name().toLowerCase(Locale.ROOT) + ")");
     }
 }

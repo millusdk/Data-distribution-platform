@@ -99,15 +99,15 @@ public class DocumentRepository<T> {
     public DocumentPage<T> search(DocumentQuery query) {
         int size = query.size() != null ? query.size() : properties.defaultPageSize();
         if (query.after() != null && query.page() != null) {
-            throw new IllegalArgumentException("page and after can't be combined: page with after pages from the cursor");
+            throw new InvalidQueryException("page and after can't be combined: page with after pages from the cursor");
         }
         List<FieldValue> after = query.after() != null ? Cursor.decode(query.after()) : null;
         int page = query.page() != null ? query.page() : 0;
         if (size < 1 || size > properties.maxPageSize()) {
-            throw new IllegalArgumentException("size must be between 1 and " + properties.maxPageSize());
+            throw new InvalidQueryException("size must be between 1 and " + properties.maxPageSize());
         }
         if (page < 0 || (long) (page + 1) * size > MAX_RESULT_WINDOW) {
-            throw new IllegalArgumentException("page is out of range: at most the first " + MAX_RESULT_WINDOW
+            throw new InvalidQueryException("page is out of range: at most the first " + MAX_RESULT_WINDOW
                     + " results can be paged by number; use the cursor (after) to read further");
         }
         int from = after != null ? 0 : page * size;
@@ -115,7 +115,7 @@ public class DocumentRepository<T> {
         int fetch = Math.min(size + 1, MAX_RESULT_WINDOW - from);
         boolean exactCount = Boolean.TRUE.equals(query.exactCount());
         if (query.text() != null && query.text().length() > properties.maxInputLength()) {
-            throw new IllegalArgumentException(
+            throw new InvalidQueryException(
                     "search takes at most " + properties.maxInputLength() + " characters");
         }
         String timeout = properties.searchTimeout().toMillis() + "ms";
@@ -176,7 +176,7 @@ public class DocumentRepository<T> {
             }
             if (after != null && ex.status() == 400) {
                 // Elasticsearch refuses sort values that don't fit the sort
-                throw new IllegalArgumentException("cursor doesn't fit this search: use it with the same search, "
+                throw new InvalidQueryException("cursor doesn't fit this search: use it with the same search, "
                         + "filter and sort as the page it came from");
             }
             throw ex;

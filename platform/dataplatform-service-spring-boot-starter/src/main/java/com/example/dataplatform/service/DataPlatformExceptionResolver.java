@@ -13,8 +13,13 @@ import org.springframework.graphql.execution.DataFetcherExceptionResolverAdapter
 import org.springframework.graphql.execution.ErrorType;
 
 /**
- * Translates exceptions into GraphQL errors without exposing details of the storage layer to
- * (possibly external) clients.
+ * Translates exceptions into GraphQL errors without exposing internals to (possibly external)
+ * clients.
+ * <p>
+ * Only an {@link InvalidQueryException} reaches the client with its message, as a bad request.
+ * Any other exception, also a plain {@link IllegalArgumentException} from a library or a bug,
+ * is left to Spring for GraphQL's default handling: logged as an error with its stack trace and
+ * reported to the client as {@code INTERNAL_ERROR} without details.
  */
 public class DataPlatformExceptionResolver extends DataFetcherExceptionResolverAdapter {
 
@@ -22,7 +27,7 @@ public class DataPlatformExceptionResolver extends DataFetcherExceptionResolverA
 
     @Override
     protected GraphQLError resolveToSingleError(Throwable ex, DataFetchingEnvironment env) {
-        if (ex instanceof IllegalArgumentException) {
+        if (ex instanceof InvalidQueryException) {
             return error(env, ErrorType.BAD_REQUEST, ex.getMessage());
         }
         if (ex instanceof SearchTimeoutException) {

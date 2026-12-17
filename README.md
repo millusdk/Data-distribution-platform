@@ -481,6 +481,13 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    A service with several entity types declares one `QueryFields` bean per type; inject them by
    bean name (`QueryFields productFields`).
 
+   **Errors.** Clients see an error's message only for an `InvalidQueryException`, reported
+   as `BAD_REQUEST`; the starter uses it for invalid filters, sorts, paging, cursors and
+   snapshots. Throw it from your own controllers for input checks of your own, with a message
+   that tells the client what to change. Any other exception, also a plain
+   `IllegalArgumentException`, is logged as an error with its stack trace and reaches the client
+   as `INTERNAL_ERROR` without details, so library internals never leak.
+
 ## Configuration reference
 
 | Property | Default | Description |

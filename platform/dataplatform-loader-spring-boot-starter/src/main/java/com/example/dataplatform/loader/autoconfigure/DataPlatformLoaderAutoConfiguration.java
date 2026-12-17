@@ -36,8 +36,11 @@ import org.springframework.amqp.core.ExchangeBuilder;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.rabbit.annotation.RabbitListenerConfigurer;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerEndpoint;
+import org.springframework.amqp.rabbit.connection.CachingConnectionFactory;
+import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -185,8 +188,40 @@ public class DataPlatformLoaderAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    DeadLetterPublisher dataPlatformDeadLetterPublisher(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
-        return new DeadLetterPublisher(rabbitTemplate, properties.system());
+    DeadLetterPublisher dataPlatformDeadLetterPublisher(ConnectionFactory connectionFactory,
+            LoaderProperties properties) {
+        if (!connectionFactory.isPublisherConfirms() || !connectionFactory.isPublisherReturns()) {
+            throw new IllegalStateException("Loaders need correlated publisher confirms and publisher returns, to "
+                    + "know that RabbitMQ has each dead letter before they acknowledge the original. Remove "
+                    + "spring.rabbitmq.publisher-confirm-type and spring.rabbitmq.publisher-returns, or set them to "
+                    + "correlated and true.");
+        }
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMandatory(true);
+        return new DeadLetterPublisher(template, properties.retry().deadLetterConfirmTimeout());
+    }
+
+    /**
+     * Turns on correlated publisher confirms and publisher returns for the loader's RabbitMQ
+     * connection, which {@link DeadLetterPublisher} needs. Simple confirms can't be combined
+     * with that and stop the startup.
+     */
+    @Bean
+    static BeanPostProcessor dataPlatformPublisherConfirms() {
+        return new BeanPostProcessor() {
+            @Override
+            public Object postProcessBeforeInitialization(Object bean, String beanName) {
+                if (bean instanceof CachingConnectionFactory connectionFactory) {
+                    if (connectionFactory.isSimplePublisherConfirms()) {
+                        throw new IllegalStateException("Loaders need correlated publisher confirms, but "
+                                + "spring.rabbitmq.publisher-confirm-type is simple");
+                    }
+                    connectionFactory.setPublisherConfirmType(CachingConnectionFactory.ConfirmType.CORRELATED);
+                    connectionFactory.setPublisherReturns(true);
+                }
+                return bean;
+            }
+        };
     }
 
     @Bean

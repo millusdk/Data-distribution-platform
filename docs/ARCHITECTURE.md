@@ -31,7 +31,7 @@ Each logical internal system (`<sys>`) gets its own:
 | Resource | Name | Owner |
 |---|---|---|
 | Topic exchange | `dp.<sys>.changes` (routing key = entity type) | broker bootstrap (`infra/rabbitmq/definitions`) |
-| Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks it exists |
+| Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks the queue exists and publishes its dead letters straight to it; the exchange is used by the queue's own dead-lettering |
 | Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | broker bootstrap; the loader checks it exists |
 | Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | hosting provider (locally the Compose bootstrap, from `infra/elasticsearch/indexes`); checked by the service |
 | Loader application per entity type | e.g. `example-loader` (products) | system team |
@@ -102,9 +102,15 @@ agree on it.
   moves the message to the DLQ. Malformed events, unknown entity types and documents that
   Elasticsearch rejects go to the DLQ immediately. Each dead-lettered message is logged as one
   WARN line, and the reason is stored in its `x-dp-error`, `x-dp-attempts`,
-  `x-dp-original-queue` and `x-dp-failed-at` headers. The queue's `x-delivery-limit` (equal to
-  `max-retries`) dead-letters a message as well if the loader stops without answering, for
-  example when it crashes; such messages have no `x-dp-*` headers.
+  `x-dp-original-queue` and `x-dp-failed-at` headers. The loader publishes a dead letter straight
+  to the DLQ (default exchange, the queue's name as routing key, `mandatory`) and acknowledges the
+  original only once RabbitMQ confirms it (publisher confirms, `retry.dead-letter-confirm-timeout`,
+  10 s). So a dead letter can't be lost between the two, and it doesn't depend on the dead-letter
+  exchange's binding. If RabbitMQ returns, refuses or doesn't confirm it, the loader logs an error
+  and rejects the original without requeue, leaving it to the queue's own dead-lettering. The
+  queue's delivery limit (equal to `max-retries`) and dead-letter exchange dead-letter a message
+  as well if the loader stops without answering, for example when it crashes; such messages have
+  no `x-dp-*` headers.
 - **A slow source can't hold a consumer.** The configuration-only loader calls the source with
   a connect timeout (5 s) and a read timeout (30 s), and a timeout counts as a transient error
   like any other. Without them, a source that accepts connections but never answers would block

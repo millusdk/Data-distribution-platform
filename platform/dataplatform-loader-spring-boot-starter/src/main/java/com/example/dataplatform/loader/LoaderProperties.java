@@ -7,6 +7,7 @@ import com.example.dataplatform.events.Topology;
 import org.springframework.util.unit.DataSize;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
@@ -61,8 +62,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                        {@link JsonSchemaDocumentValidator}
  * @param sequential      process events strictly one at a time, also across replicas of this
  *                        loader: one consumer thread, on a queue with a single active consumer
- *                        ({@code x-single-active-consumer}, set by the broker bootstrap and
- *                        checked at startup), so further replicas wait as standbys. Off by
+ *                        ({@code x-single-active-consumer}, set by whoever configures
+ *                        RabbitMQ; the loader doesn't check it), so further replicas wait as
+ *                        standbys. Off by
  *                        default: events are processed concurrently, and two
  *                        events for the same entity processed at the same moment can, rarely,
  *                        store an older state. Turn it on for sources whose data must always
@@ -126,19 +128,28 @@ public record LoaderProperties(
      * wait 1, 2, 3, 4 and 5 minutes. When the last retry fails as well, the event is moved to
      * the dead-letter queue. Events that can never succeed are dead-lettered at once.
      * <p>
-     * These settings become arguments of the queue, which RabbitMQ only applies when the queue
-     * is created. To change them for an existing queue, use a policy or recreate the queue.
+     * The queue in RabbitMQ should have matching settings (arguments or a policy, set by whoever
+     * configures RabbitMQ). If they differ, the loader still dead-letters after its own
+     * {@code maxRetries}; the broker's delivery limit is only the backstop.
      *
      * @param maxRetries most retries after the first attempt (at least 1)
      * @param baseDelay  delay before the first retry; each further retry waits this much longer
      * @param maxDelay   longest delay before a retry; defaults to {@code maxRetries × baseDelay},
      *                   so the delay keeps growing until the last retry
+     * @param deadLetterConfirmTimeout how long the loader waits for RabbitMQ to confirm a dead
+     *                   letter before it leaves the message to the queue's own dead-lettering
      */
     public record Retry(
             @DefaultValue("5") int maxRetries,
             @DefaultValue("1m") Duration baseDelay,
-            Duration maxDelay) {
+            Duration maxDelay,
+            @DefaultValue("10s") Duration deadLetterConfirmTimeout) {
 
+        public Retry(int maxRetries, Duration baseDelay, Duration maxDelay) {
+            this(maxRetries, baseDelay, maxDelay, null);
+        }
+
+        @ConstructorBinding
         public Retry {
             if (maxRetries < 1) {
                 throw new IllegalStateException(
@@ -152,6 +163,11 @@ public record LoaderProperties(
             if (maxDelay.compareTo(baseDelay) < 0) {
                 throw new IllegalStateException("Property 'dataplatform.loader.retry.max-delay' (" + maxDelay
                         + ") must not be shorter than 'base-delay' (" + baseDelay + ")");
+            }
+            deadLetterConfirmTimeout = deadLetterConfirmTimeout != null ? deadLetterConfirmTimeout : Duration.ofSeconds(10);
+            if (deadLetterConfirmTimeout.toMillis() < 1) {
+                throw new IllegalStateException("Property 'dataplatform.loader.retry.dead-letter-confirm-timeout' "
+                        + "must be positive, but is " + deadLetterConfirmTimeout);
             }
         }
 

@@ -210,8 +210,15 @@ can change on live queues). If they differ from the loader's settings, nothing i
 loader dead-letters a message itself, with the error in its headers, once it has failed
 `max-retries` + 1 times, and a lower broker delivery limit dead-letters it earlier without
 those headers. Single active consumer for a sequential loader is the exception: without it,
-replicas process events in parallel. The example loader has a test (`RabbitTopologyDefinitionsTest`) that
-compares `topology.json` with its configuration at build time; a loader of your own can copy it.
+replicas process events in parallel. 
+
+The loader publishes its own dead letters straight to the DLQ and waits for RabbitMQ to
+confirm each one before it acknowledges the original, so the dead-letter exchange and its
+binding are only needed for RabbitMQ's own dead-lettering (the delivery limit). For that, the
+starter turns on correlated publisher confirms and publisher returns for the loader's
+connection; don't set `spring.rabbitmq.publisher-confirm-type` to `simple`.
+
+The example loader has a test (`RabbitTopologyDefinitionsTest`) that compares `topology.json` with its configuration at build time; a loader of your own can copy it.
 
 **Loaders don't create the topology.** At startup, a loader checks that its queue and
 dead-letter queue exist, and stops with an error naming the missing queue if not. It doesn't
@@ -562,6 +569,7 @@ service starter generates the GraphQL types for them. To add filtering to a serv
 | `dataplatform.loader.retry.max-retries` | `5` | Retries of a failed event after the first attempt; after that it is dead-lettered |
 | `dataplatform.loader.retry.base-delay` | `1m` | Delay before the first retry; retry *n* waits *n* × this delay (broker-side, RabbitMQ 4.3 delayed retry) |
 | `dataplatform.loader.retry.max-delay` | `max-retries` × `base-delay` | Longest delay before a retry |
+| `dataplatform.loader.retry.dead-letter-confirm-timeout` | `10s` | How long the loader waits for RabbitMQ to confirm a dead letter before it leaves the message to the queue's own dead-lettering |
 | `dataplatform.loader.http.connect-timeout` | `5s` | Longest wait for a connection to the source system; a timeout is retried like any transient error |
 | `dataplatform.loader.http.read-timeout` | `30s` | Longest wait for data from the source once connected |
 | `dataplatform.loader.http.max-response-size` | `10MB` | Largest response body accepted; a larger one is dead-lettered at once |

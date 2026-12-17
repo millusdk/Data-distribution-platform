@@ -24,26 +24,13 @@ import org.springframework.validation.annotation.Validated;
  * <pre>
  * dataplatform:
  *   loader:
- *     system: example                                       # internal system (required)
- *     entity-type: product                                  # entity type (required)
- *     source-url: http://internal:8081/api/products/{id}   # GET returns the entity as JSON
- *     index: dp-example-product                             # optional, this is the default
- *     schema: classpath:schemas/product.schema.json         # optional JSON Schema of the documents
- *     retry:
- *       max-retries: 5                                      # optional, these are the defaults
- *       base-delay: 1m
- *     http:
- *       connect-timeout: 5s                                 # optional, these are the defaults
- *       read-timeout: 30s
- *       max-response-size: 10MB
- *     auth:                                                 # optional, see {@link Auth}
- *       type: oauth2
- *       oauth2:
- *         token-uri: https://keycloak/realms/internal/protocol/openid-connect/token
- *         client-id: dp-loader-product
- *         ssl-bundle: loader-client                         # spring.ssl.bundle.* with the client certificate
+ *     system: example
+ *     entity-type: product
+ *     source-url: http://internal:8081/api/products/{id}
  * </pre>
  *
+ * Everything else has a default; the {@code @param} tags below describe each property.
+ * <p>
  * Consumer concurrency and prefetch are configured with the standard
  * {@code spring.rabbitmq.listener.simple.*} properties. Retries are not: they are handled by
  * the broker (see {@link Retry}).

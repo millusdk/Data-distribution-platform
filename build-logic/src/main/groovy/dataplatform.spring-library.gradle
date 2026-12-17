@@ -6,8 +6,7 @@ plugins {
 }
 
 def libs = extensions.getByType(VersionCatalogsExtension).named('libs')
-def springBootBom = dependencies.platform(
-        "org.springframework.boot:spring-boot-dependencies:${libs.findVersion('spring-boot').get().requiredVersion}")
+def springBootBom = dependencies.platform(libs.findLibrary('spring-boot-dependencies').get())
 
 dependencies {
     api springBootBom
@@ -15,5 +14,4 @@ dependencies {
     annotationProcessor libs.findLibrary('spring-boot-configuration-processor').get()
 
     testImplementation libs.findLibrary('spring-boot-starter-test').get()
-    testRuntimeOnly libs.findLibrary('junit-platform-launcher').get()
 }

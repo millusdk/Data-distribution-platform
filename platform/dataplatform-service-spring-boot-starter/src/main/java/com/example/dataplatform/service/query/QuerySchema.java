@@ -64,7 +64,7 @@ public final class QuerySchema {
         if (!sortable.isEmpty()) {
             sdl.append('\n');
             description(sdl, "", "What " + type + " results can be sorted by. Results that compare equal "
-                    + "are ordered by id.");
+                    + "always come in the same order.");
             sdl.append("enum ").append(sortEnum(type)).append(" {\n");
             for (QueryFields.Field field : sortable) {
                 description(sdl, "    ", field.description());

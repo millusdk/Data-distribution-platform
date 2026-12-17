@@ -6,6 +6,8 @@ plugins {
 group = 'com.example.dataplatform'
 version = '0.1.0-SNAPSHOT'
 
+def libs = extensions.getByType(VersionCatalogsExtension).named('libs')
+
 java {
     withSourcesJar()
 }
@@ -19,4 +21,12 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+}
+
+// Unit tests in every module: JUnit and AssertJ, with versions from the Spring Boot BOM
+dependencies {
+    testImplementation platform(libs.findLibrary('spring-boot-dependencies').get())
+    testImplementation libs.findLibrary('junit-jupiter').get()
+    testImplementation libs.findLibrary('assertj-core').get()
+    testRuntimeOnly libs.findLibrary('junit-platform-launcher').get()
 }

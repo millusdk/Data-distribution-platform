@@ -1,15 +1,7 @@
 // Plain Java contract shared by publishers (internal systems) and loaders.
-// Deliberately free of Spring and Jackson dependencies.
-import org.springframework.boot.gradle.plugin.SpringBootPlugin
-
+// Deliberately free of Spring and Jackson dependencies; its tests get JUnit and AssertJ from
+// dataplatform.java-conventions.
 plugins {
     id 'dataplatform.java-conventions'
     id 'java-library'
-}
-
-dependencies {
-    testImplementation platform(SpringBootPlugin.BOM_COORDINATES)
-    testImplementation 'org.junit.jupiter:junit-jupiter'
-    testImplementation 'org.assertj:assertj-core'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

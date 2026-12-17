@@ -25,6 +25,8 @@ spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-star
 spring-security-oauth2-client = { module = "org.springframework.security:spring-security-oauth2-client" }
 # JSON Schema validation of loaded documents (built on Jackson 3)
 json-schema-validator = { module = "com.networknt:json-schema-validator", version = "3.0.9" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+assertj-core = { module = "org.assertj:assertj-core" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 # Integration tests against real RabbitMQ and Elasticsearch (versions from the Spring Boot BOM)
 spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }

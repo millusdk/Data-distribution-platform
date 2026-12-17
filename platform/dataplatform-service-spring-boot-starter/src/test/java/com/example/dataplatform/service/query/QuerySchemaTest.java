@@ -60,7 +60,7 @@ class QuerySchemaTest {
                     active: BooleanFilter
                 }
 
-                \"""What Product results can be sorted by. Results that compare equal are ordered by id.\"""
+                \"""What Product results can be sorted by. Results that compare equal always come in the same order.\"""
                 enum ProductSortField {
                     ID
                     NAME

@@ -21,7 +21,6 @@ spring-boot-starter-restclient = { module = "org.springframework.boot:spring-boo
 spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
-spring-boot-starter-graphql-test = { module = "org.springframework.boot:spring-boot-starter-graphql-test" }
 # OAuth2 token handling for the loader (core library only: no web security, no auto-configuration)
 spring-security-oauth2-client = { module = "org.springframework.security:spring-security-oauth2-client" }
 # JSON Schema validation of loaded documents (built on Jackson 3)

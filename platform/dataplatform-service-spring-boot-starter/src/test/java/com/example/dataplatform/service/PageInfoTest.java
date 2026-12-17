@@ -7,9 +7,10 @@ import org.junit.jupiter.api.Test;
 class PageInfoTest {
 
     @Test
-    void computesPages() {
-        assertThat(PageInfo.of(0, 20, 45)).isEqualTo(new PageInfo(0, 20, 45, true, 3, true, null, null));
-        assertThat(PageInfo.of(2, 20, 45)).isEqualTo(new PageInfo(2, 20, 45, true, 3, false, null, null));
-        assertThat(PageInfo.of(0, 20, 0)).isEqualTo(new PageInfo(0, 20, 0, true, 0, false, null, null));
+    void computesTotalPages() {
+        assertThat(PageInfo.of(0, 20, 45, true, true, null, null).totalPages()).isEqualTo(3);
+        assertThat(PageInfo.of(2, 20, 40, true, false, null, null).totalPages()).isEqualTo(2);
+        assertThat(PageInfo.of(0, 20, 0, true, false, null, null).totalPages()).isZero();
+        assertThat(PageInfo.of(null, 0, 45, true, false, null, null).totalPages()).isZero();
     }
 }

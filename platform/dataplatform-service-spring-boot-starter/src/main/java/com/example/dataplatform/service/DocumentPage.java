@@ -7,8 +7,4 @@ import java.util.List;
  * {@code type ProductPage { items: [Product!]!, pageInfo: PageInfo! }}.
  */
 public record DocumentPage<T>(List<T> items, PageInfo pageInfo) {
-
-    public static <T> DocumentPage<T> empty(int page, int size) {
-        return new DocumentPage<>(List.of(), PageInfo.of(page, size, 0));
-    }
 }

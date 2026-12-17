@@ -20,11 +20,7 @@ package com.example.dataplatform.service;
 public record PageInfo(Integer page, int size, long totalElements, boolean totalElementsExact, int totalPages,
         boolean hasNext, String snapshot, String cursor) {
 
-    /** A page with an exact count, read by page number without a snapshot. */
-    public static PageInfo of(int page, int size, long totalElements) {
-        return of(page, size, totalElements, true, (long) (page + 1) * size < totalElements, null, null);
-    }
-
+    /** Paging information with {@code totalPages} computed from {@code totalElements} and {@code size}. */
     public static PageInfo of(Integer page, int size, long totalElements, boolean totalElementsExact,
             boolean hasNext, String snapshot, String cursor) {
         int totalPages = size == 0 ? 0 : (int) Math.min(Integer.MAX_VALUE, (totalElements + size - 1) / size);

@@ -10,8 +10,6 @@ def libs = extensions.getByType(VersionCatalogsExtension).named('libs')
 
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
-    annotationProcessor platform(SpringBootPlugin.BOM_COORDINATES)
-    annotationProcessor libs.findLibrary('spring-boot-configuration-processor').get()
 
     testImplementation libs.findLibrary('spring-boot-starter-test').get()
     testRuntimeOnly libs.findLibrary('junit-platform-launcher').get()

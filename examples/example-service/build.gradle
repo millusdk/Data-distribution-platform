@@ -5,8 +5,6 @@ plugins {
 
 dependencies {
     implementation project(':platform:dataplatform-service-spring-boot-starter')
-
-    testImplementation libs.spring.boot.starter.graphql.test
 }
 
 // GraphiQL (the browser IDE at /graphiql) only for local runs; application.yml keeps it off

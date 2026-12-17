@@ -21,19 +21,19 @@ public final class QuerySchema {
     private QuerySchema() {
     }
 
-    public static String pageType(String typeName) {
+    private static String pageType(String typeName) {
         return typeName + "Page";
     }
 
-    public static String filterInput(String typeName) {
+    private static String filterInput(String typeName) {
         return typeName + "Filter";
     }
 
-    public static String sortInput(String typeName) {
+    private static String sortInput(String typeName) {
         return typeName + "Sort";
     }
 
-    public static String sortEnum(String typeName) {
+    private static String sortEnum(String typeName) {
         return typeName + "SortField";
     }
 

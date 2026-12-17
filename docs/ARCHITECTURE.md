@@ -64,6 +64,10 @@ agree on it.
   for upserts and deletes alike. A delete therefore removes exactly the document an earlier
   upsert wrote, and services look documents up by the same id. The id is never taken from the
   document's content. If a source's ids need normalizing, the publisher does that in the event.
+  Ids aren't validated by the platform: only known internal systems publish events, and meeting
+  the id requirements (unique, stable, at most 512 bytes, no surrounding whitespace or control
+  characters, never `.` or `..`) is a condition for onboarding; see the README's "Adding a new
+  internal system".
 - **Overlapping events for the same entity: accepted by default, excluded on request.** Events
   are processed in parallel, with no coordination per entity. If the same entity changes twice
   in quick succession and the fetch-and-write for the first change spans the whole

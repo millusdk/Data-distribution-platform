@@ -102,6 +102,25 @@ http://localhost:9200 (try `/dp-example-product/_search`).
     "changeType":"UPSERT","occurredAt":"2026-12-16T10:15:30Z","metadata":{}}
    ```
 
+   **Requirements for entity ids.** The `entityId` identifies the entity for good: it is the
+   document id in Elasticsearch, the id clients look the entity up by, and it is put into the
+   `source-url` to fetch the entity. The platform doesn't check ids, so before onboarding the
+   internal system must guarantee that every `entityId` it sends:
+
+   - is unique within the entity type and never reused for another entity;
+   - is stable: the same entity always has the same id, also across updates, migrations and
+     restores;
+   - is not empty and at most 512 bytes in UTF-8 (Elasticsearch's limit for document ids);
+   - has no leading or trailing whitespace and no control characters, as `" 42"` and `"42"`
+     would be two documents;
+   - is not `.` or `..`, and preferably uses only letters, digits, `-`, `_` and `:`. Other
+     characters are percent-encoded in the `source-url`, but `.` and `..` are path segments and
+     would make the loader fetch a different resource of the source;
+   - is exactly the id the source endpoint accepts at `{id}`, so the loader can fetch it.
+
+   An event that breaks these rules can end up in the dead-letter queue or, worse, store the
+   wrong data under a wrong id.
+
    The internal system also needs an endpoint that returns the current state of an entity as a
    JSON object, and returns `404` (or `410`) once the entity no longer exists. Only return fields
    that may be distributed: the loader stores everything the endpoint returns.

@@ -97,7 +97,7 @@ public class DataPlatformServiceAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(MaxQueryDepthInstrumentation.class)
     QueryDepthInstrumentation queryDepthInstrumentation(ServiceProperties properties) {
-        return new QueryDepthInstrumentation(properties.maxQueryDepth());
+        return new QueryDepthInstrumentation(properties);
     }
 
     /** Rejects operations with too many top-level fields or a too high estimated cost. */

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 class QueryDepthInstrumentationTest {
 
     private final GraphQL graphQL = GraphQL.newGraphQL(schema())
-            .instrumentation(new QueryDepthInstrumentation(3))
+            .instrumentation(new QueryDepthInstrumentation(TestProperties.service("max-query-depth", "3")))
             .build();
 
     @Test

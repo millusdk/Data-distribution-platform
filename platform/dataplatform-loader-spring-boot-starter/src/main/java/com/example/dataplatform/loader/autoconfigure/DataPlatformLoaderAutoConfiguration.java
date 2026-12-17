@@ -123,9 +123,8 @@ public class DataPlatformLoaderAutoConfiguration {
     ChangeEventMessageListener changeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
             LoaderProperties properties, DeadLetterPublisher deadLetters,
             ObjectProvider<ObservationRegistry> observations) {
-        return new ChangeEventMessageListener(jsonMapper, processor, properties.retry(), deadLetters,
-                observations.getIfAvailable(() -> ObservationRegistry.NOOP), properties.system(),
-                properties.entityType());
+        return new ChangeEventMessageListener(jsonMapper, processor, properties, deadLetters,
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /**

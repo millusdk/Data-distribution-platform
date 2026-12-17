@@ -20,8 +20,9 @@ import graphql.language.OperationDefinition;
  */
 public class QueryDepthInstrumentation extends MaxQueryDepthInstrumentation {
 
-    public QueryDepthInstrumentation(int maxDepth) {
-        super(maxDepth);
+    /** Allows queries up to {@link ServiceProperties#maxQueryDepth()} levels deep. */
+    public QueryDepthInstrumentation(ServiceProperties properties) {
+        super(properties.maxQueryDepth());
     }
 
     @Override

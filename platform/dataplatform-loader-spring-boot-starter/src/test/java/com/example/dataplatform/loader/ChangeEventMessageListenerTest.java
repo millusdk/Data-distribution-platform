@@ -39,8 +39,7 @@ class ChangeEventMessageListenerTest {
     private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
     private final Channel channel = mock(Channel.class);
     private final ChangeEventMessageListener listener = new ChangeEventMessageListener(jsonMapper, processor,
-            TestProperties.loader("system", "crm", "entity-type", "customer").retry(), deadLetters,
-            ObservationRegistry.NOOP, "crm", "customer");
+            TestProperties.loader("system", "crm", "entity-type", "customer"), deadLetters, ObservationRegistry.NOOP);
 
     @Test
     void processedMessageIsAcknowledged() throws Exception {

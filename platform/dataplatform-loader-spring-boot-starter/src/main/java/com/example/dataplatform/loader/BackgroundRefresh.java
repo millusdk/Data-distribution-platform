@@ -34,6 +34,12 @@ public class BackgroundRefresh implements SmartLifecycle {
      * {@code nothing_due}, {@code failed}) and a span with the number of entities queued.
      */
     public static final String OBSERVATION = "dataplatform.loader.refresh";
+    static final String OUTCOME_QUEUED = "queued";
+    /** Events wait in the queue; they come first. */
+    static final String OUTCOME_BUSY = "busy";
+    static final String OUTCOME_NOTHING_DUE = "nothing_due";
+    /** The broker or Elasticsearch failed; the next run tries again. */
+    static final String OUTCOME_FAILED = "failed";
 
     private final AmqpAdmin admin;
     private final RefreshCandidates candidates;
@@ -47,22 +53,18 @@ public class BackgroundRefresh implements SmartLifecycle {
     /** @param observations where each run's observation ({@value #OBSERVATION}) is reported */
     public BackgroundRefresh(AmqpAdmin admin, RefreshCandidates candidates, EntityRefresher refresher,
             LoaderProperties properties, Clock clock, ObservationRegistry observations) {
-        this.observations = observations;
         this.admin = admin;
         this.candidates = candidates;
         this.refresher = refresher;
         this.properties = properties;
         this.clock = clock;
+        this.observations = observations;
     }
 
     /** One run: queues a batch of refreshes if the queue is empty. Never throws. */
     public void run() {
-        Observation observation = Observation.createNotStarted(OBSERVATION, observations)
-                .parentObservation(null)
-                .contextualName("refresh " + properties.entityType())
-                .lowCardinalityKeyValue(LoaderTags.SYSTEM, properties.system())
-                .lowCardinalityKeyValue(LoaderTags.ENTITY_TYPE, properties.entityType())
-                .start();
+        Observation observation = LoaderObservations.newTrace(OBSERVATION, "refresh " + properties.entityType(),
+                properties, observations).start();
         try (Observation.Scope scope = observation.openScope()) {
             observation.lowCardinalityKeyValue(LoaderTags.OUTCOME, runOnce(observation));
         }
@@ -77,26 +79,26 @@ public class BackgroundRefresh implements SmartLifecycle {
             long waiting = Queues.messageCount(admin, queue);
             if (waiting > 0) {
                 log.debug("Background refresh skipped: {} event(s) wait in {}", waiting, queue);
-                return "busy";
+                return OUTCOME_BUSY;
             }
             LoaderProperties.Refresh refresh = properties.refresh();
             Instant refreshedBefore = clock.instant().minus(refresh.minAge());
             List<String> ids = candidates.oldest(refreshedBefore, refresh.batchSize());
             if (ids.isEmpty()) {
                 log.debug("Background refresh: no {} refreshed before {}", properties.entityType(), refreshedBefore);
-                return "nothing_due";
+                return OUTCOME_NOTHING_DUE;
             }
             refresher.refresh(ids, ORIGIN);
             observation.highCardinalityKeyValue(LoaderTags.QUEUED, Integer.toString(ids.size()));
             log.info("Background refresh: queued {} {}(s) last refreshed before {}", ids.size(),
                     properties.entityType(), refreshedBefore);
-            return "queued";
+            return OUTCOME_QUEUED;
         }
         catch (RuntimeException ex) {
             // Broker or Elasticsearch unavailable: the next run tries again
             log.warn("Background refresh failed: {}", ex.toString());
             observation.error(ex);
-            return "failed";
+            return OUTCOME_FAILED;
         }
     }
 

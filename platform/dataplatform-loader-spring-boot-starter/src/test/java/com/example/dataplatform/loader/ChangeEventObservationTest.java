@@ -33,9 +33,9 @@ class ChangeEventObservationTest {
             invocation -> invocation.getMethod().getReturnType() == ChangeEventProcessor.Outcome.class
                     ? ChangeEventProcessor.Outcome.STORED : null);
     private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
-    private final ChangeEventMessageListener listener = new ChangeEventMessageListener(JsonMapper.shared(),
-            processor, TestProperties.loader("system", "crm", "entity-type", "customer", "retry.max-retries", "1").retry(), deadLetters, observations,
-            "crm", "customer");
+    private final ChangeEventMessageListener listener = new ChangeEventMessageListener(JsonMapper.shared(), processor,
+            TestProperties.loader("system", "crm", "entity-type", "customer", "retry.max-retries", "1"), deadLetters,
+            observations);
 
     ChangeEventObservationTest() {
         observations.observationConfig().observationHandler(new DefaultMeterObservationHandler(meters));

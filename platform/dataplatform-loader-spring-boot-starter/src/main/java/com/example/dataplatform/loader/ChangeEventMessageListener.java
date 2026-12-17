@@ -82,38 +82,26 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
 
     private final JsonMapper jsonMapper;
     private final ChangeEventProcessor processor;
-    private final LoaderProperties.Retry retry;
+    private final LoaderProperties properties;
     private final DeadLetterPublisher deadLetters;
     private final ObservationRegistry observations;
-    private final String system;
-    private final String entityType;
 
-    /**
-     * @param observations where each message's observation ({@link #OBSERVATION}) is reported
-     * @param system       the loader's system, a tag of the observation
-     * @param entityType   the loader's entity type, a tag of the observation
-     */
+    /** @param observations where each message's observation ({@link #OBSERVATION}) is reported */
     public ChangeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
-            LoaderProperties.Retry retry, DeadLetterPublisher deadLetters, ObservationRegistry observations,
-            String system, String entityType) {
+            LoaderProperties properties, DeadLetterPublisher deadLetters, ObservationRegistry observations) {
         this.jsonMapper = jsonMapper;
         this.processor = processor;
-        this.retry = retry;
+        this.properties = properties;
         this.deadLetters = deadLetters;
         this.observations = observations;
-        this.system = system;
-        this.entityType = entityType;
     }
 
     @Override
     public void onMessage(Message message, Channel channel) throws IOException {
         String messageId = message.getMessageProperties().getMessageId();
         // A new trace per event: the trace context of the publisher, if any, is not continued
-        Observation observation = Observation.createNotStarted(OBSERVATION, observations)
-                .parentObservation(null)
-                .contextualName("process " + entityType)
-                .lowCardinalityKeyValue(LoaderTags.SYSTEM, system)
-                .lowCardinalityKeyValue(LoaderTags.ENTITY_TYPE, entityType)
+        Observation observation = LoaderObservations.newTrace(OBSERVATION, "process " + properties.entityType(),
+                properties, observations)
                 .lowCardinalityKeyValue(LoaderTags.OUTCOME, OUTCOME_FAILED);
         if (messageId != null) {
             observation.highCardinalityKeyValue(KEY_MESSAGE_ID, messageId);
@@ -149,7 +137,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
         }
         catch (RuntimeException ex) {
             observation.error(ex);
-            if (isUnprocessable(ex) || attempt > retry.maxRetries()) {
+            if (isUnprocessable(ex) || attempt > properties.retry().maxRetries()) {
                 return deadLetter(message, channel, ex, attempt);
             }
             retryLater(message, channel, ex, attempt);
@@ -174,12 +162,13 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
 
     private void retryLater(Message message, Channel channel, RuntimeException cause, long attempt)
             throws IOException {
-        MessageProperties properties = message.getMessageProperties();
+        MessageProperties messageProperties = message.getMessageProperties();
+        LoaderProperties.Retry retry = properties.retry();
         log.warn("Attempt {} of {} failed for message {} on {}, retrying in {}: {}", attempt,
-                retry.maxRetries() + 1, properties.getMessageId(), properties.getConsumerQueue(),
+                retry.maxRetries() + 1, messageProperties.getMessageId(), messageProperties.getConsumerQueue(),
                 retry.delayBefore(attempt), DeadLetterPublisher.describe(cause));
-        log.debug("Failure details for message {}", properties.getMessageId(), cause);
-        channel.basicReject(properties.getDeliveryTag(), true);
+        log.debug("Failure details for message {}", messageProperties.getMessageId(), cause);
+        channel.basicReject(messageProperties.getDeliveryTag(), true);
     }
 
     private String deadLetter(Message message, Channel channel, RuntimeException cause, long attempts)

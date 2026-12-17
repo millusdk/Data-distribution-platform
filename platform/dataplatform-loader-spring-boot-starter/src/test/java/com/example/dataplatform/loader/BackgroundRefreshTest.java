@@ -1,11 +1,9 @@
 package com.example.dataplatform.loader;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
-
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -14,13 +12,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
+import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -28,13 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.QueueInformation;
-import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import io.micrometer.observation.ObservationRegistry;
-
 import org.springframework.amqp.rabbit.core.RabbitOperations;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 class BackgroundRefreshTest {
 
@@ -43,19 +36,15 @@ class BackgroundRefreshTest {
     private final RabbitOperations rabbit = mock(RabbitOperations.class);
     private final AmqpAdmin admin = mock(AmqpAdmin.class);
     private final RefreshCandidates candidates = mock(RefreshCandidates.class);
-    private final LoaderProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
-            "dataplatform.loader.system", "crm",
-            "dataplatform.loader.entity-type", "customer",
-            "dataplatform.loader.refresh.batch-size", "2",
-            "dataplatform.loader.refresh.min-age", "6h")))
-            .bind("dataplatform.loader", LoaderProperties.class).get();
+    private final LoaderProperties properties = TestProperties.loader("system", "crm", "entity-type", "customer",
+            "refresh.batch-size", "2", "refresh.min-age", "6h");
     private final List<Message> sent = new ArrayList<>();
     private final BackgroundRefresh refresh = new BackgroundRefresh(admin, candidates,
             new EntityRefresher(rabbit, JsonMapper.shared(), properties), properties, Clock.fixed(NOW, ZoneOffset.UTC),
             ObservationRegistry.NOOP);
 
     BackgroundRefreshTest() {
-        org.mockito.Mockito.doAnswer(invocation -> sent.add(invocation.getArgument(2)))
+        doAnswer(invocation -> sent.add(invocation.getArgument(2)))
                 .when(rabbit).send(any(String.class), any(String.class), any(Message.class));
     }
 

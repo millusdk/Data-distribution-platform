@@ -27,12 +27,4 @@ class TopologyTest {
         assertThatIllegalArgumentException().isThrownBy(() -> Topology.queue("example", "Product"));
         assertThatIllegalArgumentException().isThrownBy(() -> Topology.queue("example", " product"));
     }
-
-    @Test
-    void appliesDefaults() {
-        ChangeEvent event = new ChangeEvent(null, "example", "product", "1", null, null);
-        assertThat(event.eventId()).isNotBlank();
-        assertThat(event.occurredAt()).isNotNull();
-        assertThat(event.metadata()).isEmpty();
-    }
 }

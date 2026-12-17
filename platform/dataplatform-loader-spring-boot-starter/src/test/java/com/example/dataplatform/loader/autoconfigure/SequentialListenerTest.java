@@ -4,10 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import java.util.Map;
-
 import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.TestProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -17,8 +16,6 @@ import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpoint;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistrar;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
-import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
@@ -31,7 +28,7 @@ class SequentialListenerTest {
 
     @Test
     void concurrentByDefault() {
-        SimpleMessageListenerContainer container = container(Map.of());
+        SimpleMessageListenerContainer container = container(null);
 
         assertThat(field(container, "concurrentConsumers")).isEqualTo(1);
         assertThat(field(container, "maxConcurrentConsumers")).isEqualTo(4);
@@ -40,7 +37,7 @@ class SequentialListenerTest {
 
     @Test
     void sequentialMeansOneConsumer() {
-        SimpleMessageListenerContainer container = container(Map.of("dataplatform.loader.sequential", "true"));
+        SimpleMessageListenerContainer container = container("true");
 
         assertThat(field(container, "concurrentConsumers")).isEqualTo(1);
         assertThat(field(container, "maxConcurrentConsumers")).isEqualTo(1);
@@ -48,13 +45,9 @@ class SequentialListenerTest {
     }
 
     /** Builds the container the way Spring Boot would, with max-concurrency 4 configured. */
-    private static SimpleMessageListenerContainer container(Map<String, String> extra) {
-        Map<String, String> values = new java.util.HashMap<>(Map.of(
-                "dataplatform.loader.system", "crm",
-                "dataplatform.loader.entity-type", "customer"));
-        values.putAll(extra);
-        LoaderProperties properties = new Binder(new MapConfigurationPropertySource(values))
-                .bind("dataplatform.loader", LoaderProperties.class).get();
+    private static SimpleMessageListenerContainer container(String sequential) {
+        LoaderProperties properties = TestProperties.loader("system", "crm", "entity-type", "customer",
+                "sequential", sequential);
 
         RabbitListenerEndpointRegistrar registrar = mock(RabbitListenerEndpointRegistrar.class);
         new DataPlatformLoaderAutoConfiguration()

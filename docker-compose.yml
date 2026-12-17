@@ -60,6 +60,8 @@ services:
       context: .
       args:
         MODULE: examples/example-internal-system
+    # Like a hosted container: the JVM sizes its heap from this (see the Dockerfile)
+    mem_limit: 512m
     environment:
       SPRING_RABBITMQ_HOST: rabbitmq
     ports:
@@ -74,6 +76,8 @@ services:
       context: .
       args:
         MODULE: examples/example-loader
+    # Like a hosted container: the JVM sizes its heap from this (see the Dockerfile)
+    mem_limit: 512m
     environment:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
@@ -93,6 +97,8 @@ services:
       context: .
       args:
         MODULE: examples/example-service
+    # Like a hosted container: the JVM sizes its heap from this (see the Dockerfile)
+    mem_limit: 512m
     environment:
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
       SPRING_GRAPHQL_GRAPHIQL_ENABLED: "true"   # browser IDE at /graphiql, local stack only

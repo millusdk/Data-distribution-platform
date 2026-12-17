@@ -639,6 +639,28 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    `IllegalArgumentException`, is logged as an error with its stack trace and reaches the client
    as `INTERNAL_ERROR` without details, so library internals never leak.
 
+## Container image and memory
+
+The `Dockerfile` builds any application module into a JRE image:
+
+```powershell
+docker build --build-arg MODULE=examples/example-loader -t example-loader .
+```
+
+The JVM sizes its heap from the container's memory limit. The image sets
+`JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"`:
+
+- **75% of the limit for the heap** instead of the JVM's default 25%. The rest is for threads,
+  metaspace, direct buffers (RabbitMQ and Elasticsearch clients) and the code cache. With a
+  512 MiB limit, the heap is at most 384 MiB.
+- **Exit on `OutOfMemoryError`** instead of running on in a broken state. The orchestrator
+  restarts the container; a loader's unacknowledged messages go back to the queue.
+
+Give every container a memory limit; without one, the JVM sizes its heap from the host's memory.
+To change the options for a deployment, set `JAVA_TOOL_OPTIONS` there; it replaces the image's
+value, so repeat the options you want to keep. The example apps in `docker-compose.yml` run
+with 512 MiB each, and use about 200–230 MiB after a load.
+
 ## Configuration reference
 
 | Property | Default | Description |

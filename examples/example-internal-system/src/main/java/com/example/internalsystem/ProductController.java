@@ -31,7 +31,9 @@ class ProductController {
         return ResponseEntity.of(store.find(id));
     }
 
-    // --- Endpoints below only exist to simulate changes in the example system ---
+    // --- Demo only: endpoints below simulate changes in the example system. They have no
+    // authentication, as this application only stands in for a real internal system. Don't copy
+    // them: a real system's admin operations sit behind its own authentication. ---
 
     @PutMapping("/admin/products/{id}")
     Product put(@PathVariable String id, @RequestBody ProductInput input) {

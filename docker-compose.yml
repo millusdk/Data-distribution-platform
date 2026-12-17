@@ -95,6 +95,7 @@ services:
         MODULE: examples/example-service
     environment:
       SPRING_ELASTICSEARCH_URIS: http://elasticsearch:9200
+      SPRING_GRAPHQL_GRAPHIQL_ENABLED: "true"   # browser IDE at /graphiql, local stack only
     ports:
       - "8080:8080"
     depends_on:

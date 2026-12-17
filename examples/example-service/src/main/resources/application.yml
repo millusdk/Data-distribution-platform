@@ -10,7 +10,9 @@ spring:
     socket-timeout: 10s
   graphql:
     graphiql:
-      enabled: true   # browser IDE at /graphiql; disable for production
+      # Browser IDE at /graphiql. Off here, so it never reaches production by accident; the local
+      # stack (docker-compose.yml) and ./gradlew bootRun turn it on.
+      enabled: false
     schema:
       printer:
         enabled: true # schema download (SDL) at /graphql/schema

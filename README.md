@@ -49,14 +49,19 @@ docker compose up -d
 
 ### Try it
 
-1. Initial load: publish an event for every product in the example system.
+1. Initial load: publish an event for every product in the example system. The example system's
+   `/admin/...` endpoints only exist for this walkthrough and have no authentication; a real
+   internal system keeps such operations behind its own authentication.
 
    ```powershell
    curl.exe -X POST http://localhost:8081/admin/products/republish
    ```
 
 2. Query through GraphQL. You can also use GraphiQL in the browser at http://localhost:8080/graphiql,
-   or download the schema (SDL) from http://localhost:8080/graphql/schema.
+   or download the schema (SDL) from http://localhost:8080/graphql/schema. GraphiQL is off in the
+   service's `application.yml`, so it can't reach production by accident; the Compose stack and
+   `./gradlew bootRun` turn it on (`SPRING_GRAPHQL_GRAPHIQL_ENABLED=true`), and so must a run
+   from the IDE.
 
    ```powershell
    curl.exe -s http://localhost:8080/graphql -H "Content-Type: application/json" -d '{\"query\":\"{ products(search: \\\"lamp\\\") { items { id name price } pageInfo { totalElements } } }\"}'
@@ -239,6 +244,11 @@ environment in that process; the files hold the local values.
 
 Every definition maps the platform's own field `_dp.refreshedAt` as `date` (see
 [Background refresh](#background-refresh)), also under `dynamic: strict`.
+
+Avoid `ignore_above` on keyword fields clients filter or sort on. Elasticsearch doesn't index
+the keyword value of a longer string, so such a document quietly never matches `eq`, `in` or
+`prefix` on that field and sorts as if the field were missing. Keywords can be up to 32 KB, and
+search input is limited to `max-input-length` (256) characters anyway.
 
 Locally, the `elasticsearch-bootstrap` container creates every index of
 `infra/elasticsearch/indexes` that doesn't exist yet, before the services and loaders start. It

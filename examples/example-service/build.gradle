@@ -8,3 +8,8 @@ dependencies {
 
     testImplementation libs.spring.boot.starter.graphql.test
 }
+
+// GraphiQL (the browser IDE at /graphiql) only for local runs; application.yml keeps it off
+tasks.named('bootRun') {
+    environment 'SPRING_GRAPHQL_GRAPHIQL_ENABLED', 'true'
+}

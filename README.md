@@ -380,6 +380,28 @@ starter translates filters to Elasticsearch queries in one place (`Elasticsearch
   { products(filter: { price: { lt: 20 } }, size: 50, snapshot: {}) {
       items { id name } pageInfo { hasNext snapshot } } }
   ```
+- **Reading every result (cursors):** `page` reaches the first 10,000 results, Elasticsearch's
+  result window. To read further, or to read all results, page with a cursor: every page returns
+  `pageInfo.cursor`, the position of its last result, and `after: <cursor>` returns the page
+  after it. Each page costs the same however deep it is. Use the same `search`, `filter` and
+  `sort` as the page the cursor came from (another sort is a bad request), and don't combine
+  `after` with `page`; `pageInfo.page` is null then. To read a fixed set while the data changes,
+  combine cursors with a snapshot:
+
+  ```graphql
+  # first page
+  { products(sort: [{ field: PRICE }], size: 100, snapshot: {}) {
+      items { id name } pageInfo { hasNext cursor snapshot } } }
+  # next pages, until hasNext is false
+  { products(sort: [{ field: PRICE }], size: 100, snapshot: { id: "<snapshot>" }, after: "<cursor>") {
+      items { id name } pageInfo { hasNext cursor snapshot } } }
+  ```
+- **Counting:** a search counts its matches exactly up to `count-limit` (10,000). Beyond that,
+  `totalElements` is the limit and `totalElementsExact` is false, which a client shows as
+  "10,000+"; counting every match of a broad search on a large index is expensive. A client that
+  needs the exact number passes `exactCount: true`. `hasNext` is always exact, as the repository
+  fetches one result more than the page. Above 2,147,483,647 matches an exact count no longer
+  fits GraphQL's `Int` and the search fails.
 - **Limits:** filters can nest at most `max-filter-depth` levels and have at most
   `max-filter-conditions` conditions. An `in` list takes at most 1000 values. Text values and the
   `search` text take at most `max-input-length` characters, and a `prefix` needs at least
@@ -450,9 +472,9 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    @QueryMapping
    DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
            @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size,
-           @Argument Snapshot snapshot) {
+           @Argument Snapshot snapshot, @Argument String after, @Argument Boolean exactCount) {
        return products.search(new DocumentQuery(search, arguments.filter(productFields, filter),
-               arguments.sort(productFields, sort), page, size, snapshot));
+               arguments.sort(productFields, sort), page, size, snapshot, after, exactCount));
    }
    ```
 
@@ -499,6 +521,7 @@ service starter generates the GraphQL types for them. To add filtering to a serv
 | `dataplatform.service.search-timeout` | `5s` | How long Elasticsearch may spend on one search; keep `spring.elasticsearch.socket-timeout` a little longer |
 | `dataplatform.service.tie-breaker-field` | `id` | Field added as the last sort criterion of every search, for a stable order. Must be a keyword field with a unique value in every document |
 | `dataplatform.service.snapshot-keep-alive` | `1m` | How long a search snapshot stays open after the last request that used it |
+| `dataplatform.service.count-limit` | `10000` | Up to how many matches a search counts exactly; beyond it `totalElementsExact` is false, unless the search passes `exactCount: true` |
 
 Listener concurrency and prefetch use the standard `spring.rabbitmq.listener.simple.*`
 properties. See `examples/example-loader/src/main/resources/application.yml`. Don't enable

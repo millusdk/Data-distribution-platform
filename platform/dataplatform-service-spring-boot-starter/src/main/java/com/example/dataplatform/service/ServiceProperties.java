@@ -40,6 +40,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                            field with a unique value in every document.
  * @param snapshotKeepAlive   how long a search snapshot stays open after the last search
  *                            that used it, see {@link Snapshot}
+ * @param countLimit          up to how many matches a search counts exactly. Above it,
+ *                            {@code totalElements} is the limit and {@code totalElementsExact}
+ *                            is false, unless the search asks for an exact count. Counting
+ *                            every match of a broad search on a large index is expensive.
  * @param indexes             indexes this service owns: alias to the location of the index
  *                            definition (settings and mappings JSON). They are created or
  *                            updated on startup, see {@link IndexInitializer}.
@@ -58,6 +62,7 @@ public record ServiceProperties(
         @DefaultValue("5s") Duration searchTimeout,
         @DefaultValue("id") String tieBreakerField,
         @DefaultValue("1m") Duration snapshotKeepAlive,
+        @DefaultValue("10000") int countLimit,
         Map<String, String> indexes) {
 
     public ServiceProperties {
@@ -69,6 +74,7 @@ public record ServiceProperties(
         requirePositive("max-filter-depth", maxFilterDepth);
         requirePositive("max-filter-conditions", maxFilterConditions);
         requirePositive("max-input-length", maxInputLength);
+        requirePositive("count-limit", countLimit);
         if (defaultPageSize > maxPageSize) {
             throw new IllegalStateException("Property 'dataplatform.service.default-page-size' (" + defaultPageSize
                     + ") must not be larger than 'max-page-size' (" + maxPageSize + ")");
@@ -93,7 +99,7 @@ public record ServiceProperties(
 
     /** The defaults, e.g. for tests. */
     public static ServiceProperties defaults() {
-        return new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), null);
+        return new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, null);
     }
 
     private static void requirePositive(String name, int value) {

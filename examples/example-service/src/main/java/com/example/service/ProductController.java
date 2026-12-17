@@ -37,8 +37,8 @@ class ProductController {
     @QueryMapping
     DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
             @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size,
-            @Argument Snapshot snapshot) {
+            @Argument Snapshot snapshot, @Argument String after, @Argument Boolean exactCount) {
         return products.search(new DocumentQuery(search, arguments.filter(fields, filter),
-                arguments.sort(fields, sort), page, size, snapshot));
+                arguments.sort(fields, sort), page, size, snapshot, after, exactCount));
     }
 }

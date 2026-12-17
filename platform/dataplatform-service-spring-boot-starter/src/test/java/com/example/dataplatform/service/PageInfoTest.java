@@ -8,8 +8,8 @@ class PageInfoTest {
 
     @Test
     void computesPages() {
-        assertThat(PageInfo.of(0, 20, 45)).isEqualTo(new PageInfo(0, 20, 45, 3, true, null));
-        assertThat(PageInfo.of(2, 20, 45)).isEqualTo(new PageInfo(2, 20, 45, 3, false, null));
-        assertThat(PageInfo.of(0, 20, 0)).isEqualTo(new PageInfo(0, 20, 0, 0, false, null));
+        assertThat(PageInfo.of(0, 20, 45)).isEqualTo(new PageInfo(0, 20, 45, true, 3, true, null, null));
+        assertThat(PageInfo.of(2, 20, 45)).isEqualTo(new PageInfo(2, 20, 45, true, 3, false, null, null));
+        assertThat(PageInfo.of(0, 20, 0)).isEqualTo(new PageInfo(0, 20, 0, true, 0, false, null, null));
     }
 }

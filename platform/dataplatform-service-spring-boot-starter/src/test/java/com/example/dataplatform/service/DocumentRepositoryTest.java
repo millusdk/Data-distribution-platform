@@ -17,6 +17,7 @@ import java.util.function.Function;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.ErrorResponse;
+import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.ShardFailure;
 import co.elastic.clients.elasticsearch._types.SortOptions;
 import co.elastic.clients.elasticsearch._types.SortOrder;
@@ -24,6 +25,7 @@ import co.elastic.clients.elasticsearch.core.OpenPointInTimeRequest;
 import co.elastic.clients.elasticsearch.core.OpenPointInTimeResponse;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
+import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.TotalHitsRelation;
 import co.elastic.clients.util.ObjectBuilder;
 import com.example.dataplatform.service.query.Sort;
@@ -185,6 +187,112 @@ class DocumentRepositoryTest {
         assertThatExceptionOfType(ElasticsearchException.class).isThrownBy(() -> repository.findById("1"));
         assertThatExceptionOfType(ElasticsearchException.class)
                 .isThrownBy(() -> repository.findAllById(List.of("1", "2")));
+    }
+
+    @Test
+    void countsUpToTheLimitByDefault() throws Exception {
+        assertThat(searched(DocumentQuery.text("lamp", null, null)).trackTotalHits().count()).isEqualTo(10_000);
+    }
+
+    @Test
+    void anExactCountCanBeAsked() throws Exception {
+        assertThat(searched(paged(null, 10, null, true)).trackTotalHits().enabled()).isTrue();
+    }
+
+    @Test
+    void aCountAtTheLimitIsNotExact() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(List.of(), 10_000, TotalHitsRelation.Gte));
+
+        PageInfo info = repository.search(DocumentQuery.text("lamp", null, null)).pageInfo();
+
+        assertThat(info.totalElements()).isEqualTo(10_000);
+        assertThat(info.totalElementsExact()).isFalse();
+    }
+
+    @Test
+    void fetchesOneMoreThanThePageToKnowWhetherMoreFollow() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(hits("1", "2", "3"), 10_000,
+                TotalHitsRelation.Gte));
+
+        DocumentPage<Doc> page = repository.search(paged(null, 2, null, null));
+
+        assertThat(captureSearch().size()).isEqualTo(3);
+        assertThat(page.items()).containsExactly(new Doc("1"), new Doc("2"));
+        assertThat(page.pageInfo().hasNext()).isTrue();
+        assertThat(page.pageInfo().page()).isZero();
+        assertThat(describe(Cursor.decode(page.pageInfo().cursor()))).containsExactly("String:2");
+    }
+
+    @Test
+    void theLastPageHasNoNext() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(hits("1", "2"), 2, TotalHitsRelation.Eq));
+
+        assertThat(repository.search(paged(null, 2, null, null)).pageInfo().hasNext()).isFalse();
+    }
+
+    @Test
+    void aCursorContinuesRightAfterItsResult() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(hits("3"), 3, TotalHitsRelation.Eq));
+        String cursor = Cursor.encode(List.of(FieldValue.of(12.5), FieldValue.of("2")));
+
+        PageInfo info = repository.search(paged(null, 2, cursor, null)).pageInfo();
+
+        SearchRequest request = captureSearch();
+        assertThat(describe(request.searchAfter())).containsExactly("Double:12.5", "String:2");
+        assertThat(request.from()).isZero();
+        assertThat(info.page()).isNull();
+        assertThat(info.hasNext()).isFalse();
+    }
+
+    @Test
+    void theLastPageOfTheResultWindowStillKnowsWhetherMoreFollow() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(hits("x"), 10_000, TotalHitsRelation.Gte));
+
+        PageInfo info = repository.search(paged(99, 100, null, null)).pageInfo();
+
+        assertThat(captureSearch().size()).isEqualTo(100);
+        assertThat(info.hasNext()).isTrue();
+    }
+
+    @Test
+    void pageAndCursorCantBeCombinedAndCursorsAreChecked() {
+        String cursor = Cursor.encode(List.of(FieldValue.of("2")));
+        assertThatIllegalArgumentException().isThrownBy(() -> repository.search(paged(1, 10, cursor, null)))
+                .withMessageContaining("page and after");
+        assertThatIllegalArgumentException().isThrownBy(() -> repository.search(paged(null, 10, "not a cursor", null)))
+                .withMessageContaining("cursor is not valid");
+        assertThatIllegalArgumentException().isThrownBy(() -> repository.search(paged(100, 100, null, null)))
+                .withMessageContaining("use the cursor");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void aCursorThatDoesntFitTheSortIsABadRequest() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenThrow(error(400, "illegal_argument_exception"));
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> repository.search(paged(null, 10, Cursor.encode(List.of(FieldValue.of(1L))), null)))
+                .withMessageContaining("doesn't fit this search");
+    }
+
+    private static List<String> describe(List<FieldValue> values) {
+        return values.stream().map(v -> v._kind() + ":" + v._get()).toList();
+    }
+
+    private static DocumentQuery paged(Integer page, int size, String after, Boolean exactCount) {
+        return new DocumentQuery(null, null, null, page, size, null, after, exactCount);
+    }
+
+    private static List<Hit<Doc>> hits(String... ids) {
+        return java.util.Arrays.stream(ids)
+                .map(id -> Hit.<Doc>of(h -> h.index("dp-demo-doc").id(id).source(new Doc(id)).sort(FieldValue.of(id))))
+                .toList();
+    }
+
+    private static SearchResponse<Doc> response(List<Hit<Doc>> hits, long total, TotalHitsRelation relation) {
+        return SearchResponse.of(r -> r.took(5).timedOut(false)
+                .shards(s -> s.total(1).successful(1).failed(0))
+                .hits(h -> h.hits(hits).total(t -> t.value(total).relation(relation))));
     }
 
     private static DocumentQuery query(Snapshot snapshot) {

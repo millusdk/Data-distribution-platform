@@ -10,6 +10,7 @@ import java.util.Optional;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.ElasticsearchException;
+import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch._types.query_dsl.BoolQuery;
 import co.elastic.clients.elasticsearch.core.GetResponse;
@@ -17,6 +18,8 @@ import co.elastic.clients.elasticsearch.core.MgetResponse;
 import co.elastic.clients.elasticsearch.core.SearchRequest;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
+import co.elastic.clients.elasticsearch.core.search.TotalHits;
+import co.elastic.clients.elasticsearch.core.search.TotalHitsRelation;
 import com.example.dataplatform.events.DocumentMetadata;
 import com.example.dataplatform.service.query.ElasticsearchFilters;
 import com.example.dataplatform.service.query.Sort;
@@ -95,14 +98,22 @@ public class DocumentRepository<T> {
 
     public DocumentPage<T> search(DocumentQuery query) {
         int size = query.size() != null ? query.size() : properties.defaultPageSize();
+        if (query.after() != null && query.page() != null) {
+            throw new IllegalArgumentException("page and after can't be combined: page with after pages from the cursor");
+        }
+        List<FieldValue> after = query.after() != null ? Cursor.decode(query.after()) : null;
         int page = query.page() != null ? query.page() : 0;
         if (size < 1 || size > properties.maxPageSize()) {
             throw new IllegalArgumentException("size must be between 1 and " + properties.maxPageSize());
         }
         if (page < 0 || (long) (page + 1) * size > MAX_RESULT_WINDOW) {
-            throw new IllegalArgumentException(
-                    "page is out of range: at most the first " + MAX_RESULT_WINDOW + " results can be paged");
+            throw new IllegalArgumentException("page is out of range: at most the first " + MAX_RESULT_WINDOW
+                    + " results can be paged by number; use the cursor (after) to read further");
         }
+        int from = after != null ? 0 : page * size;
+        // One more than the page, to know whether more follow; within the result window
+        int fetch = Math.min(size + 1, MAX_RESULT_WINDOW - from);
+        boolean exactCount = Boolean.TRUE.equals(query.exactCount());
         if (query.text() != null && query.text().length() > properties.maxInputLength()) {
             throw new IllegalArgumentException(
                     "search takes at most " + properties.maxInputLength() + " characters");
@@ -122,10 +133,13 @@ public class DocumentRepository<T> {
                 else {
                     s.index(index);
                 }
+                if (after != null) {
+                    s.searchAfter(after);
+                }
                 s.timeout(timeout)
-                        .from(page * size)
-                        .size(size)
-                        .trackTotalHits(t -> t.enabled(true))
+                        .from(from)
+                        .size(fetch)
+                        .trackTotalHits(t -> exactCount ? t.enabled(true) : t.count(properties.countLimit()))
                         // The platform's own fields are never part of what a service returns
                         .source(src -> src.filter(f -> f.excludes(DocumentMetadata.FIELD)))
                         .query(q -> q.bool(b -> buildQuery(b, query, snapshot != null)));
@@ -141,15 +155,29 @@ public class DocumentRepository<T> {
                 // Some shards no longer hold the snapshot; the rest would give a partial page
                 throw new SnapshotExpiredException();
             }
-            long total = response.hits().total() != null ? response.hits().total().value() : 0;
-            List<T> items = response.hits().hits().stream().map(Hit::source).filter(Objects::nonNull).toList();
+            TotalHits totalHits = response.hits().total();
+            long total = totalHits != null ? totalHits.value() : 0;
+            boolean totalExact = totalHits == null || totalHits.relation() == TotalHitsRelation.Eq;
+            List<Hit<T>> hits = response.hits().hits();
+            List<Hit<T>> pageHits = hits.size() > size ? hits.subList(0, size) : hits;
+            boolean hasNext = hits.size() > size
+                    // At the end of the result window no extra result could be fetched
+                    || (fetch == size && (!totalExact || total > from + size));
+            List<T> items = pageHits.stream().map(Hit::source).filter(Objects::nonNull).toList();
+            String cursor = pageHits.isEmpty() ? null : Cursor.encode(pageHits.get(pageHits.size() - 1).sort());
             // Elasticsearch may hand out a new id for the snapshot; the latest one must be used
             String nextSnapshot = snapshot == null ? null : response.pitId() != null ? response.pitId() : snapshot;
-            return new DocumentPage<>(items, PageInfo.of(page, size, total, nextSnapshot));
+            return new DocumentPage<>(items, PageInfo.of(after != null ? null : page, size, total, totalExact,
+                    hasNext, nextSnapshot, cursor));
         }
         catch (ElasticsearchException ex) {
             if (query.snapshot() != null && query.snapshot().id() != null && isUnknownSnapshot(ex)) {
                 throw new SnapshotExpiredException();
+            }
+            if (after != null && ex.status() == 400) {
+                // Elasticsearch refuses sort values that don't fit the sort
+                throw new IllegalArgumentException("cursor doesn't fit this search: use it with the same search, "
+                        + "filter and sort as the page it came from");
             }
             throw ex;
         }

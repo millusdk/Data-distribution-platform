@@ -10,16 +10,27 @@ directive @cost(weight: Int!) on FIELD_DEFINITION
 
 "Paging information for a page of results."
 type PageInfo {
-    "Zero-based page number."
-    page: Int!
+    "Zero-based page number, or null when the page was read with a cursor (`after`)."
+    page: Int
     "Requested page size."
     size: Int!
-    "Total number of matching elements."
+    """
+    Number of matching elements. Searches count exactly up to a limit (10,000 by default);
+    beyond it this is the limit and `totalElementsExact` is false. Ask for `exactCount` to count
+    all matches.
+    """
     totalElements: Int!
-    "Total number of pages."
+    "Whether `totalElements` is the exact number of matches, or a lower bound."
+    totalElementsExact: Boolean!
+    "Pages of this size needed for `totalElements`."
     totalPages: Int!
-    "Whether a next page exists."
+    "Whether more results follow this page. Always exact, also when the count is not."
     hasNext: Boolean!
+    """
+    Position of the last result on this page. Pass it as `after` to read the next page; with
+    `after`, every result can be read, however many there are. Null on an empty page.
+    """
+    cursor: String
     """
     The snapshot this page was read from, when the search asked for one. Pass it as
     `snapshot: { id: ... }` to read the next pages from the same snapshot.

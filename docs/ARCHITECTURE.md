@@ -210,12 +210,21 @@ agree on it.
   tie-breaker field (`id`), because Elasticsearch can't sort on `_id` and ties would otherwise
   come back in arbitrary order. That makes paging repeatable as long as the data doesn't
   change. Clients that must see a consistent set while the data changes ask for a snapshot,
-  which is an Elasticsearch point in time with a keep-alive refreshed on every request. Paging
-  stays offset-based (`page`, `size`), so the GraphQL API keeps one paging model. A point-in-time
+  which is an Elasticsearch point in time with a keep-alive refreshed on every request. A point-in-time
   id names the indexes it covers, not the one the service owns, so the repository always adds an
   `_index` filter: a snapshot opened on another index returns nothing. Open snapshots hold
   resources in the cluster (`search.max_open_pit_context`, 300 per node by default), so
   snapshots depend on the rate limiting still open in review finding H4.
+- **Two ways to page: numbers for the first 10,000, cursors for everything.** `page` and `size`
+  map to `from` and `size`, which Elasticsearch limits to the first 10,000 results and which get
+  more expensive the deeper they go. Consumers must be able to read the full dataset, so every
+  page also returns a cursor: the sort values of its last result, passed back as `search_after`.
+  That works for any sort because the tie-breaker makes positions unique, costs the same at any
+  depth, and with a snapshot gives a consistent read of everything. Counting is separate: a
+  search counts up to `count-limit` (10,000, Elasticsearch's own default) and says whether the
+  count is exact; a client that needs the exact number asks for it per search, and only that
+  search pays for it. `hasNext` doesn't depend on the count: the repository fetches one result
+  more than the page.
 - **The source endpoint is the distribution contract.** The loader can't filter or reshape the
   data, so the internal system's endpoint must return only what may leave the system. GraphQL
   only exposes the fields declared in the schema. Even so, anything returned is stored in the
@@ -246,8 +255,6 @@ agree on it.
 4. **DLQ handling.** Add alerts on DLQ depth and a shovel or endpoint to replay dead letters.
 5. **Observability.** Add Micrometer counters (processed, removed, failed) and timers per
    entity type (retries included), plus tracing from event to index.
-6. **Cursor pagination.** Use `search_after` for deep paging past Elasticsearch's 10,000-result
-   window.
-7. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.
-8. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
+6. **Integration tests.** Use Testcontainers (RabbitMQ and Elasticsearch) for the starters.
+7. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
    teams can build loaders and services in their own repositories.

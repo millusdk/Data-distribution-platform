@@ -7,12 +7,15 @@ type Query {
     unless `sort` is given. `filter` narrows the results down further. Results that compare equal
     are ordered by id, so paging is stable. Pass `snapshot` to page through a fixed snapshot of
     the data while it changes.
+    `page` reaches the first 10,000 results; to read further, or to read all results, pass the
+    previous page's `pageInfo.cursor` as `after` (with the same search, filter and sort).
+    `exactCount: true` counts all matches exactly; otherwise counting stops at 10,000.
     For example, products over 15 whose name starts with "Note" or whose description mentions
     "lamp":
     `filter: { price: { gt: 15 }, or: [{ name: { prefix: "Note" } }, { description: { match: "lamp" } }] }`.
     """
     products(search: String, filter: ProductFilter, sort: [ProductSort!], page: Int, size: Int,
-            snapshot: SnapshotInput): ProductPage!
+            snapshot: SnapshotInput, after: String, exactCount: Boolean): ProductPage!
 }
 
 type Product {

@@ -409,32 +409,55 @@ they run:
 
 Schema introspection (GraphiQL, IDEs, code generators) is exempt from the depth and cost limits.
 
-Each entity type exposes only the fields it chooses. To add filtering to a service:
+Each entity type exposes only the fields it chooses. They are declared once, in Java, and the
+service starter generates the GraphQL types for them. To add filtering to a service:
 
-1. In the schema, define a `<Entity>Filter` input with `and`, `or`, `not` and one field per
-   filterable field, typed with the shared inputs. Also define a `<Entity>Sort` input and a
-   `<Entity>SortField` enum. See `examples/example-service/src/main/resources/graphql/product.graphqls`.
-2. In the controller, declare the same fields with `QueryFields`, mapped to their storage paths.
-   Then pass the raw `filter` and `sort` arguments through `SearchArgumentParser`:
+1. Declare the fields as a `QueryFields` bean, named after the GraphQL type, with their storage
+   paths. A description becomes the field's description in the schema:
 
    ```java
-   static final QueryFields FIELDS = QueryFields.builder()
-           .id("id", "id")
-           .string("name", "name.keyword", "name")   // exact path, full-text path
-           .text("description", "description")
-           .number("price", "price")
-           .dateTime("updatedAt", "updatedAt")
-           .build();
-
-   @QueryMapping
-   DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
-           @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size) {
-       return products.search(new DocumentQuery(search, arguments.filter(FIELDS, filter),
-               arguments.sort(FIELDS, sort), page, size));
+   @Bean
+   QueryFields productFields() {
+       return QueryFields.builder("Product")
+               .id("id", "id")
+               .string("name", "name.keyword", "name")   // exact path, full-text path
+               .text("description", "description")
+               .number("price", "price")                 // FloatFilter; integer(...) for IntFilter
+               .dateTime("updatedAt", "updatedAt")
+               .description("When the product last changed in the source system.")
+               .build();
    }
    ```
 
-   Sort enum values are the field names in upper snake case (`updatedAt` → `UPDATED_AT`).
+   At startup the starter adds to the schema:
+   - `input ProductFilter`: `and`, `or`, `not`, and one field per declared field, typed with the
+     shared filter input of its type (`name: StringFilter`, `price: FloatFilter`, ...);
+   - `enum ProductSortField`: the sortable fields in upper snake case (`updatedAt` →
+     `UPDATED_AT`); full-text-only fields can't be sorted on;
+   - `input ProductSort`: a `field` and a `direction` (`SortDirection`, default `ASC`).
+
+   Don't define these types in the schema files yourself: two definitions fail the startup.
+   Set `logging.level.com.example.dataplatform.service.autoconfigure=DEBUG` to log the
+   generated types; the full schema is at `/graphql/schema` when
+   `spring.graphql.schema.printer.enabled` is on.
+2. In the schema, use them as arguments:
+   `products(search: String, filter: ProductFilter, sort: [ProductSort!], ...)`. See
+   `examples/example-service/src/main/resources/graphql/product.graphqls`.
+3. In the controller, inject the same `QueryFields` and pass the raw `filter` and `sort`
+   arguments through `SearchArgumentParser`:
+
+   ```java
+   @QueryMapping
+   DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
+           @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size,
+           @Argument Snapshot snapshot) {
+       return products.search(new DocumentQuery(search, arguments.filter(productFields, filter),
+               arguments.sort(productFields, sort), page, size, snapshot));
+   }
+   ```
+
+   A service with several entity types declares one `QueryFields` bean per type; inject them by
+   bean name (`QueryFields productFields`).
 
 ## Configuration reference
 

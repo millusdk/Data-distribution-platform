@@ -7,6 +7,9 @@ type Query {
     unless `sort` is given. `filter` narrows the results down further. Results that compare equal
     are ordered by id, so paging is stable. Pass `snapshot` to page through a fixed snapshot of
     the data while it changes.
+    For example, products over 15 whose name starts with "Note" or whose description mentions
+    "lamp":
+    `filter: { price: { gt: 15 }, or: [{ name: { prefix: "Note" } }, { description: { match: "lamp" } }] }`.
     """
     products(search: String, filter: ProductFilter, sort: [ProductSort!], page: Int, size: Int,
             snapshot: SnapshotInput): ProductPage!
@@ -26,33 +29,3 @@ type ProductPage {
     pageInfo: PageInfo!
 }
 
-"""
-Filter on products. All conditions in one ProductFilter must match; use `or` and `not` for
-other combinations, for example:
-`{ price: { gt: 15 }, or: [{ name: { prefix: "Note" } }, { description: { match: "lamp" } }] }`
-"""
-input ProductFilter {
-    "All of the filters must match."
-    and: [ProductFilter!]
-    "At least one of the filters must match."
-    or: [ProductFilter!]
-    "The filter must not match."
-    not: ProductFilter
-    id: IdFilter
-    name: StringFilter
-    description: TextFilter
-    price: FloatFilter
-    updatedAt: DateTimeFilter
-}
-
-input ProductSort {
-    field: ProductSortField!
-    direction: SortDirection = ASC
-}
-
-enum ProductSortField {
-    ID
-    NAME
-    PRICE
-    UPDATED_AT
-}

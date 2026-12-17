@@ -29,6 +29,7 @@ class SearchArgumentParserTest {
             .number("price", "price")
             .dateTime("updatedAt", "updatedAt")
             .bool("active", "active")
+            .integer("stock", "stock")
             .build();
 
     private final SearchArgumentParser parser = new SearchArgumentParser(3, 10, 20, 2);
@@ -43,6 +44,12 @@ class SearchArgumentParserTest {
     void rangeOperatorsOnOneFieldFormOneRange() {
         assertThat(parser.filter(FIELDS, Map.of("price", Map.of("gt", 15, "lte", 40.5))))
                 .isEqualTo(new NumberRange("price", 15.0, null, null, 40.5));
+    }
+
+    @Test
+    void wholeNumbersFilterLikeNumbers() {
+        assertThat(parser.filter(FIELDS, Map.of("stock", Map.of("gte", 3))))
+                .isEqualTo(new NumberRange("stock", null, 3.0, null, null));
     }
 
     @Test

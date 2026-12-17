@@ -190,6 +190,11 @@ agree on it.
   `exists`). They are parsed into a storage-independent `Filter` model, which
   `ElasticsearchFilters` translates. That class is the only one that changes when Elasticsearch
   is upgraded or replaced. The schema lists exactly which fields can be filtered and sorted.
+  Those fields are declared once, as `QueryFields` in Java with their storage paths, and the
+  service starter generates each type's filter input, sort input and sort enum from them,
+  so the schema and the query code can't drift apart. Checking a hand-written schema against
+  them at startup was the alternative; generating was preferred so there is only one
+  definition. The schema files keep the entity types and queries.
   Nesting depth, number of conditions, `in` list size and sort criteria are limited to protect
   the cluster from expensive queries.
 - **Query cost is derived from each service's schema.** Depth alone doesn't bound a query's

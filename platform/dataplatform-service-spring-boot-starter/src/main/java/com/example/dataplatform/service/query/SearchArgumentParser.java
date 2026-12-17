@@ -187,7 +187,7 @@ public class SearchArgumentParser {
             }
         }
         if (gt != null || gte != null || lt != null || lte != null) {
-            filters.add(field.type() == Type.NUMBER
+            filters.add(field.type().numeric()
                     ? new Filter.NumberRange(field.path(), (Double) gt, (Double) gte, (Double) lt, (Double) lte)
                     : new Filter.DateRange(field.path(), (String) gt, (String) gte, (String) lt, (String) lte));
         }
@@ -203,7 +203,7 @@ public class SearchArgumentParser {
 
     private static Object rangeValue(Field field, String op, Object value) {
         return switch (field.type()) {
-            case NUMBER -> number(field, value);
+            case NUMBER, INTEGER -> number(field, value);
             case DATE_TIME -> dateTime(field, value);
             default -> throw unsupported(field, op);
         };
@@ -222,7 +222,7 @@ public class SearchArgumentParser {
 
     private Object value(Field field, Object value) {
         return switch (field.type()) {
-            case NUMBER -> number(field, value);
+            case NUMBER, INTEGER -> number(field, value);
             case DATE_TIME -> dateTime(field, value);
             case BOOLEAN -> {
                 if (!(value instanceof Boolean)) {

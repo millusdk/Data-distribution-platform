@@ -18,24 +18,15 @@ import org.springframework.stereotype.Controller;
 @Controller
 class ProductController {
 
-    /**
-     * What clients may filter and sort on, matching ProductFilter and ProductSortField in
-     * product.graphqls, and where it is stored (see elasticsearch/product.json).
-     */
-    static final QueryFields FIELDS = QueryFields.builder()
-            .id("id", "id")
-            .string("name", "name.keyword", "name")
-            .text("description", "description")
-            .number("price", "price")
-            .dateTime("updatedAt", "updatedAt")
-            .build();
-
     private final DocumentRepository<Product> products;
     private final SearchArgumentParser arguments;
+    private final QueryFields fields;
 
-    ProductController(DocumentRepository<Product> products, SearchArgumentParser arguments) {
+    ProductController(DocumentRepository<Product> products, SearchArgumentParser arguments,
+            QueryFields productFields) {
         this.products = products;
         this.arguments = arguments;
+        this.fields = productFields;
     }
 
     @QueryMapping
@@ -47,7 +38,7 @@ class ProductController {
     DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
             @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size,
             @Argument Snapshot snapshot) {
-        return products.search(new DocumentQuery(search, arguments.filter(FIELDS, filter),
-                arguments.sort(FIELDS, sort), page, size, snapshot));
+        return products.search(new DocumentQuery(search, arguments.filter(fields, filter),
+                arguments.sort(fields, sort), page, size, snapshot));
     }
 }

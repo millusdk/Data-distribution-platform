@@ -1,0 +1,28 @@
+{
+  "exchanges": [
+    { "name": "dp.it-loader.changes", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
+    { "name": "dp.it-loader.dlx", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
+  ],
+  "queues": [
+    {
+      "name": "dp.it-loader.item", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 2,
+        "x-delayed-retry-type": "failed",
+        "x-delayed-retry-min": 1000,
+        "x-delayed-retry-max": 2000,
+        "x-dead-letter-exchange": "dp.it-loader.dlx",
+        "x-dead-letter-routing-key": "dp.it-loader.item.dlq"
+      }
+    },
+    {
+      "name": "dp.it-loader.item.dlq", "vhost": "/", "durable": true, "auto_delete": false,
+      "arguments": { "x-queue-type": "quorum" }
+    }
+  ],
+  "bindings": [
+    { "source": "dp.it-loader.changes", "vhost": "/", "destination": "dp.it-loader.item", "destination_type": "queue", "routing_key": "item", "arguments": {} },
+    { "source": "dp.it-loader.dlx", "vhost": "/", "destination": "dp.it-loader.item.dlq", "destination_type": "queue", "routing_key": "dp.it-loader.item.dlq", "arguments": {} }
+  ]
+}

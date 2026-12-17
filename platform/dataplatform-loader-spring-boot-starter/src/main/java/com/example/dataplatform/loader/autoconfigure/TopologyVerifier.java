@@ -2,26 +2,21 @@ package com.example.dataplatform.loader.autoconfigure;
 
 import java.util.List;
 
+import com.example.dataplatform.events.Topology;
 import com.example.dataplatform.loader.LoaderProperties;
-import com.rabbitmq.client.AMQP;
-import com.rabbitmq.client.ShutdownSignalException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.core.Queue;
-import org.springframework.amqp.rabbit.core.RabbitOperations;
+import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 
 /**
- * Checks at startup that the queues this loader consumes exist, when the loader does not
- * declare them itself ({@code dataplatform.loader.declare-topology=false}, the default). The topology is
- * created by the broker's bootstrap, before loaders and internal systems are deployed, so no
- * event can be published before its queue exists.
+ * Checks at startup that the queues this loader consumes exist. Loaders never create the
+ * RabbitMQ topology: the broker's bootstrap does, before loaders and internal systems are
+ * deployed, so no event can be published before its queue exists.
  * <p>
- * Runs before the listener containers start. For each queue, a passive declare tests that it
- * exists, without creating it; a missing queue stops the startup with a message that says what
- * to do.
+ * Runs before the listener containers start; a missing queue stops the startup with a message
+ * that says what to do.
  * <p>
  * Only existence is checked, not how the queues are configured. Outside local development,
  * RabbitMQ is configured by the hosting provider, which may set retry, dead-lettering and limits
@@ -33,54 +28,26 @@ class TopologyVerifier implements SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(TopologyVerifier.class);
 
-    private static final int NOT_FOUND = 404;
-
     private static final String SEE_README = "Loaders don't create the RabbitMQ topology: it is part of the broker's "
             + "bootstrap, applied before loaders and internal systems are deployed (see the README, 'RabbitMQ "
-            + "topology'). For local development without the bootstrap, set dataplatform.loader.declare-topology=true.";
+            + "topology').";
 
-    private final RabbitOperations rabbit;
+    private final AmqpAdmin admin;
     private final LoaderProperties properties;
 
-    TopologyVerifier(RabbitOperations rabbit, LoaderProperties properties) {
-        this.rabbit = rabbit;
+    TopologyVerifier(AmqpAdmin admin, LoaderProperties properties) {
+        this.admin = admin;
         this.properties = properties;
     }
 
     @Override
     public void afterSingletonsInstantiated() {
-        List<Queue> queues = List.of(LoaderQueues.entityQueue(properties), LoaderQueues.deadLetterQueue(properties));
-        for (Queue queue : queues) {
-            verify(queue);
-        }
-        log.info("RabbitMQ topology present: {}", String.join(", ", queues.stream().map(Queue::getName).toList()));
-    }
-
-    private void verify(Queue queue) {
-        String name = queue.getName();
-        try {
-            rabbit.execute(channel -> channel.queueDeclarePassive(name));
-        }
-        catch (AmqpException ex) {
-            if (replyCode(ex) == NOT_FOUND) {
-                throw new IllegalStateException("Queue " + name + " does not exist. " + SEE_README, ex);
-            }
-            throw ex;
-        }
-    }
-
-    private static int replyCode(Throwable ex) {
-        AMQP.Channel.Close close = channelClose(ex);
-        return close == null ? -1 : close.getReplyCode();
-    }
-
-    private static AMQP.Channel.Close channelClose(Throwable ex) {
-        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ShutdownSignalException signal && !signal.isHardError()
-                    && signal.getReason() instanceof AMQP.Channel.Close close) {
-                return close;
+        List<String> queues = List.of(properties.queueName(), Topology.deadLetterQueue(properties.queueName()));
+        for (String queue : queues) {
+            if (admin.getQueueInfo(queue) == null) {
+                throw new IllegalStateException("Queue " + queue + " does not exist. " + SEE_README);
             }
         }
-        return null;
+        log.info("RabbitMQ topology present: {}", String.join(", ", queues));
     }
 }

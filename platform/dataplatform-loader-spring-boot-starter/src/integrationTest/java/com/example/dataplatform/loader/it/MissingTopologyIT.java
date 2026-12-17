@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
-/** Outside local development the loader only checks its queues: a missing one stops it. */
+/** A loader only checks its queues: a missing one stops the startup. */
 class MissingTopologyIT {
 
     @Test

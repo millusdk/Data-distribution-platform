@@ -134,7 +134,7 @@ agree on it.
   loader declared its queue at startup, and RabbitMQ silently dropped every event published
   before that: on a first deployment, for a new entity type, or after a queue was recreated.
   With the topology in place first, that window doesn't exist. Loaders only check that their
-  queues exist (a passive declare), and fail at startup otherwise, rather than creating a queue
+  queues exist, and fail at startup otherwise, rather than creating a queue
   nobody reviewed. Internal systems declare nothing. Outside local development, RabbitMQ is
   configured by the hosting provider, which may use queue arguments or policies, so loaders
   don't check the queues' settings: a loader can't see policies. The retry settings therefore
@@ -142,8 +142,8 @@ agree on it.
   loader dead-letters after its own `max-retries` either way, and the broker's delivery limit is
   only the backstop. Single active consumer for sequential loaders is a requirement of the
   hand-over. A test in the example compares the local definitions with the loader's settings at
-  build time. Declaring from the loader is still available for local
-  development (`declare-topology=true`). Considered instead: an alternate exchange to collect
+  build time. Loaders have no option to declare their queues, so the bootstrap is the one
+  definition. Considered instead: an alternate exchange to collect
   unroutable events, and publisher confirms with `mandatory` (roadmap item 2, still useful for
   broker outages, but not needed for ordering).
 - **A JSON Schema guards what gets stored.** Elasticsearch's strict mapping rejects unknown

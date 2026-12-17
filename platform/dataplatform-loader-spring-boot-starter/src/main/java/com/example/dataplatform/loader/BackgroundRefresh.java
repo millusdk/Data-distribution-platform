@@ -11,7 +11,8 @@ import io.micrometer.observation.ObservationRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.amqp.rabbit.core.RabbitOperations;
+import org.springframework.amqp.core.AmqpAdmin;
+import org.springframework.amqp.core.QueueInformation;
 import org.springframework.context.SmartLifecycle;
 
 /**
@@ -35,7 +36,7 @@ public class BackgroundRefresh implements SmartLifecycle {
      */
     public static final String OBSERVATION = "dataplatform.loader.refresh";
 
-    private final RabbitOperations rabbit;
+    private final AmqpAdmin admin;
     private final RefreshCandidates candidates;
     private final EntityRefresher refresher;
     private final LoaderProperties properties;
@@ -45,10 +46,10 @@ public class BackgroundRefresh implements SmartLifecycle {
     private final PeriodicTask schedule = new PeriodicTask("dp-background-refresh", this::run);
 
     /** @param observations where each run's observation ({@value #OBSERVATION}) is reported */
-    public BackgroundRefresh(RabbitOperations rabbit, RefreshCandidates candidates, EntityRefresher refresher,
+    public BackgroundRefresh(AmqpAdmin admin, RefreshCandidates candidates, EntityRefresher refresher,
             LoaderProperties properties, Clock clock, ObservationRegistry observations) {
         this.observations = observations;
-        this.rabbit = rabbit;
+        this.admin = admin;
         this.candidates = candidates;
         this.refresher = refresher;
         this.properties = properties;
@@ -74,7 +75,11 @@ public class BackgroundRefresh implements SmartLifecycle {
     private String runOnce(Observation observation) {
         try {
             String queue = properties.queueName();
-            long waiting = rabbit.execute(channel -> channel.queueDeclarePassive(queue).getMessageCount());
+            QueueInformation info = admin.getQueueInfo(queue);
+            if (info == null) {
+                throw new IllegalStateException("Queue " + queue + " does not exist");
+            }
+            long waiting = info.getMessageCount();
             if (waiting > 0) {
                 log.debug("Background refresh skipped: {} event(s) wait in {}", waiting, queue);
                 return "busy";

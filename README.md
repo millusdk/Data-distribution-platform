@@ -236,9 +236,9 @@ The example loader has a test (`RabbitTopologyDefinitionsTest`) that compares `t
 **Loaders don't create the topology.** At startup, a loader checks that its queue and
 dead-letter queue exist, and stops with an error naming the missing queue if not. It doesn't
 check how they are configured: those settings may be policies, which a loader can't see. Internal systems don't declare anything
-either: they publish to `dp.<sys>.changes`. For local development against a broker without the
-bootstrap, set `dataplatform.loader.declare-topology=true`, and the loader declares its part of
-the topology as described above.
+either: they publish to `dp.<sys>.changes`. Every local setup
+runs RabbitMQ from Compose, which imports the bootstrap; a test against a bare broker imports
+its own definitions first, as the loader starter's `LoaderIT` does.
 
 ### Elasticsearch indexes
 
@@ -721,7 +721,7 @@ properties that need more than a line:
 | Properties | Explained in |
 |---|---|
 | `dataplatform.loader.system`, `entity-type`, `source-url`, `index` | [Adding a new internal system](#adding-a-new-internal-system) |
-| `dataplatform.loader.retry.*`, `declare-topology` | [RabbitMQ topology](#rabbitmq-topology) |
+| `dataplatform.loader.retry.*` | [RabbitMQ topology](#rabbitmq-topology) |
 | `dataplatform.loader.sequential` | [Processing events one at a time](#processing-events-one-at-a-time) |
 | `dataplatform.loader.refresh.*` | [Background refresh](#background-refresh) |
 | `dataplatform.loader.auth.*` | [Authenticating to the source system](#authenticating-to-the-source-system) |

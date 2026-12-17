@@ -25,8 +25,9 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Message;
-import org.springframework.amqp.rabbit.core.ChannelCallback;
+import org.springframework.amqp.core.QueueInformation;
 import io.micrometer.core.instrument.observation.DefaultMeterObservationHandler;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.micrometer.observation.ObservationRegistry;
@@ -40,6 +41,7 @@ class BackgroundRefreshTest {
     private static final Instant NOW = Instant.parse("2026-12-16T12:00:00Z");
 
     private final RabbitOperations rabbit = mock(RabbitOperations.class);
+    private final AmqpAdmin admin = mock(AmqpAdmin.class);
     private final RefreshCandidates candidates = mock(RefreshCandidates.class);
     private final LoaderProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
             "dataplatform.loader.system", "crm",
@@ -48,7 +50,7 @@ class BackgroundRefreshTest {
             "dataplatform.loader.refresh.min-age", "6h")))
             .bind("dataplatform.loader", LoaderProperties.class).get();
     private final List<Message> sent = new ArrayList<>();
-    private final BackgroundRefresh refresh = new BackgroundRefresh(rabbit, candidates,
+    private final BackgroundRefresh refresh = new BackgroundRefresh(admin, candidates,
             new EntityRefresher(rabbit, JsonMapper.shared(), properties), properties, Clock.fixed(NOW, ZoneOffset.UTC),
             ObservationRegistry.NOOP);
 
@@ -62,7 +64,7 @@ class BackgroundRefreshTest {
         SimpleMeterRegistry meters = new SimpleMeterRegistry();
         ObservationRegistry observations = ObservationRegistry.create();
         observations.observationConfig().observationHandler(new DefaultMeterObservationHandler(meters));
-        BackgroundRefresh observed = new BackgroundRefresh(rabbit, candidates,
+        BackgroundRefresh observed = new BackgroundRefresh(admin, candidates,
                 new EntityRefresher(rabbit, JsonMapper.shared(), properties), properties,
                 Clock.fixed(NOW, ZoneOffset.UTC), observations);
         queued(3);
@@ -120,8 +122,7 @@ class BackgroundRefreshTest {
         assertThat(sent).isEmpty();
     }
 
-    @SuppressWarnings("unchecked")
     private void queued(int messages) {
-        when(rabbit.execute(any(ChannelCallback.class))).thenReturn(messages);
+        when(admin.getQueueInfo("dp.crm.customer")).thenReturn(new QueueInformation("dp.crm.customer", messages, 1));
     }
 }

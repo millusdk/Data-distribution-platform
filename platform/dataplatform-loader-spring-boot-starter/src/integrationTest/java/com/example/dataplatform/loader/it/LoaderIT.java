@@ -29,7 +29,6 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(classes = LoaderTestApplication.class, properties = {
         "dataplatform.loader.system=it-loader",
         "dataplatform.loader.entity-type=item",
-        "dataplatform.loader.declare-topology=true",
         "dataplatform.loader.retry.max-retries=2",
         "dataplatform.loader.retry.base-delay=1s",
         "dataplatform.loader.refresh.enabled=false" })
@@ -51,6 +50,12 @@ class LoaderIT {
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
         Infrastructure.register(registry);
+    }
+
+    @BeforeAll
+    static void createTopology() {
+        // Before the Spring context starts: the loader checks that its queues exist
+        Infrastructure.importTopology("it-loader-topology.json");
     }
 
     @BeforeAll

@@ -10,7 +10,8 @@ import io.micrometer.core.instrument.binder.MeterBinder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.amqp.rabbit.core.RabbitOperations;
+import org.springframework.amqp.core.AmqpAdmin;
+import org.springframework.amqp.core.QueueInformation;
 import org.springframework.context.SmartLifecycle;
 
 /**
@@ -30,14 +31,14 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(QueueDepthGauges.class);
 
-    private final RabbitOperations rabbit;
+    private final AmqpAdmin admin;
     private final LoaderProperties properties;
     private final AtomicLong queueDepth = new AtomicLong(-1);
     private final AtomicLong deadLetterDepth = new AtomicLong(-1);
     private final PeriodicTask schedule = new PeriodicTask("dp-queue-depth", this::update);
 
-    public QueueDepthGauges(RabbitOperations rabbit, LoaderProperties properties) {
-        this.rabbit = rabbit;
+    public QueueDepthGauges(AmqpAdmin admin, LoaderProperties properties) {
+        this.admin = admin;
         this.properties = properties;
     }
 
@@ -61,7 +62,7 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
     public void update() {
         try {
             queueDepth.set(messageCount(properties.queueName()));
-            deadLetterDepth.set(messageCount(Topology.deadLetterQueue(properties.system(), properties.entityType())));
+            deadLetterDepth.set(messageCount(Topology.deadLetterQueue(properties.queueName())));
         }
         catch (RuntimeException ex) {
             log.debug("Could not read the queue depths: {}", ex.toString());
@@ -69,7 +70,11 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
     }
 
     private long messageCount(String queue) {
-        return rabbit.execute(channel -> (long) channel.queueDeclarePassive(queue).getMessageCount());
+        QueueInformation info = admin.getQueueInfo(queue);
+        if (info == null) {
+            throw new IllegalStateException("Queue " + queue + " does not exist");
+        }
+        return info.getMessageCount();
     }
 
     long queueDepth() {

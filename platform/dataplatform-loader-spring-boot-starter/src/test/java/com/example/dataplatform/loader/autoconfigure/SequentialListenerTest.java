@@ -25,7 +25,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 /**
  * {@code dataplatform.loader.sequential=true} must give exactly one consumer, whatever Spring
  * Boot's listener concurrency settings say. (Other replicas are kept on standby by the queue's
- * single active consumer, see {@link LoaderQueuesTest}; exclusive consumers don't work on
+ * single active consumer, which the broker's bootstrap sets; exclusive consumers don't work on
  * quorum queues.)
  */
 class SequentialListenerTest {

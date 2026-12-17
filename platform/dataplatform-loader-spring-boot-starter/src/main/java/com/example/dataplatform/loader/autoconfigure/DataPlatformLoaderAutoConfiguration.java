@@ -7,7 +7,6 @@ import java.util.Locale;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import io.micrometer.observation.ObservationRegistry;
-import com.example.dataplatform.events.Topology;
 import com.example.dataplatform.loader.BackgroundRefresh;
 import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.ChangeEventProcessor;
@@ -29,11 +28,7 @@ import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.amqp.core.AcknowledgeMode;
-import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.Declarables;
-import org.springframework.amqp.core.Exchange;
-import org.springframework.amqp.core.ExchangeBuilder;
-import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.rabbit.annotation.RabbitListenerConfigurer;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerEndpoint;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
@@ -55,8 +50,8 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Wires a loader application. A loader handles exactly one entity type of one internal
- * system: it consumes the queue {@code dp.<system>.<entityType>} (declared together with its
- * dead-letter queue) and writes to one Elasticsearch index alias.
+ * system: it consumes the queue {@code dp.<system>.<entityType>}, which the broker's bootstrap
+ * creates with its dead-letter queue, and writes to one Elasticsearch index alias.
  */
 @AutoConfiguration
 @ConditionalOnClass({ RabbitTemplate.class, ElasticsearchClient.class })
@@ -242,7 +237,7 @@ public class DataPlatformLoaderAutoConfiguration {
             endpoint.setMessageListener(listener);
             if (properties.sequential()) {
                 // One consumer thread; the queue's single active consumer keeps other replicas
-                // of this loader on standby (see LoaderQueues)
+                // of this loader on standby
                 endpoint.setConcurrency("1-1");
             }
             registrar.registerEndpoint(endpoint);
@@ -265,54 +260,23 @@ public class DataPlatformLoaderAutoConfiguration {
 
     /** Gauges of the messages in the loader's queue and dead-letter queue. */
     @Bean
-    QueueDepthGauges dataPlatformQueueDepthGauges(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
-        return new QueueDepthGauges(rabbitTemplate, properties);
+    QueueDepthGauges dataPlatformQueueDepthGauges(AmqpAdmin admin, LoaderProperties properties) {
+        return new QueueDepthGauges(admin, properties);
     }
 
     /** Refreshes the oldest documents while the queue is empty, see {@link LoaderProperties.Refresh}. */
     @Bean
     @ConditionalOnProperty(prefix = "dataplatform.loader.refresh", name = "enabled", havingValue = "true",
             matchIfMissing = true)
-    BackgroundRefresh dataPlatformBackgroundRefresh(RabbitTemplate rabbitTemplate, RefreshCandidates candidates,
+    BackgroundRefresh dataPlatformBackgroundRefresh(AmqpAdmin admin, RefreshCandidates candidates,
             EntityRefresher refresher, LoaderProperties properties, ObjectProvider<ObservationRegistry> observations) {
-        return new BackgroundRefresh(rabbitTemplate, candidates, refresher, properties, Clock.systemUTC(),
+        return new BackgroundRefresh(admin, candidates, refresher, properties, Clock.systemUTC(),
                 observations.getIfAvailable(() -> ObservationRegistry.NOOP));
     }
 
     /** Checks that the bootstrap created this loader's queues; stops the startup if not. */
     @Bean
-    @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", havingValue = "false",
-            matchIfMissing = true)
-    TopologyVerifier dataPlatformTopologyVerifier(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
-        return new TopologyVerifier(rabbitTemplate, properties);
-    }
-
-    /**
-     * Declares the loader's part of the topology described in {@link Topology}: the system's
-     * exchanges (shared with the system's other loaders; declaring them again is a no-op), and
-     * the entity type's queue and dead-letter queue, as described in {@link LoaderQueues}.
-     * <p>
-     * Only with {@code declare-topology=true}, for local development: normally the broker's
-     * bootstrap creates exactly this topology, and {@link TopologyVerifier} checks it.
-     */
-    @Bean
-    @ConditionalOnProperty(prefix = "dataplatform.loader", name = "declare-topology", havingValue = "true")
-    Declarables dataPlatformTopology(LoaderProperties properties) {
-        String system = properties.system();
-        String entityType = properties.entityType();
-        Exchange exchange = ExchangeBuilder.topicExchange(Topology.exchange(system)).durable(true).build();
-        Exchange deadLetterExchange = ExchangeBuilder.directExchange(Topology.deadLetterExchange(system))
-                .durable(true).build();
-
-        String dlqName = Topology.deadLetterQueue(system, entityType);
-        Queue queue = LoaderQueues.entityQueue(properties);
-        Queue deadLetterQueue = LoaderQueues.deadLetterQueue(properties);
-        return new Declarables(
-                exchange,
-                deadLetterExchange,
-                queue,
-                deadLetterQueue,
-                BindingBuilder.bind(queue).to(exchange).with(Topology.routingKey(entityType)).noargs(),
-                BindingBuilder.bind(deadLetterQueue).to(deadLetterExchange).with(dlqName).noargs());
+    TopologyVerifier dataPlatformTopologyVerifier(AmqpAdmin admin, LoaderProperties properties) {
+        return new TopologyVerifier(admin, properties);
     }
 }

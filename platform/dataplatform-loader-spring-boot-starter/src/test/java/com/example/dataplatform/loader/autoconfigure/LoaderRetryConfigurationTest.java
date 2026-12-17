@@ -11,7 +11,6 @@ import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.LoaderProperties;
 import org.junit.jupiter.api.Test;
 
-import org.springframework.amqp.core.Queue;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.mock.env.MockEnvironment;
@@ -42,26 +41,6 @@ class LoaderRetryConfigurationTest {
 
         assertThat(properties.retry()).isEqualTo(
                 new LoaderProperties.Retry(3, Duration.ofSeconds(10), Duration.ofSeconds(20), Duration.ofSeconds(10)));
-    }
-
-    @Test
-    void queueUsesDelayedRetryAndDeliveryLimit() {
-        LoaderProperties properties = bind(Map.of(
-                "dataplatform.loader.system", "crm",
-                "dataplatform.loader.entity-type", "customer"));
-
-        Queue queue = configuration.dataPlatformTopology(properties).getDeclarablesByType(Queue.class).stream()
-                .filter(q -> q.getName().equals("dp.crm.customer"))
-                .findFirst().orElseThrow();
-
-        assertThat(queue.getArguments())
-                .containsEntry("x-queue-type", "quorum")
-                .containsEntry("x-delivery-limit", 5)
-                .containsEntry("x-delayed-retry-type", "failed")
-                .containsEntry("x-delayed-retry-min", 60_000L)
-                .containsEntry("x-delayed-retry-max", 300_000L)
-                .containsEntry("x-dead-letter-exchange", "dp.crm.dlx")
-                .containsEntry("x-dead-letter-routing-key", "dp.crm.customer.dlq");
     }
 
     @Test

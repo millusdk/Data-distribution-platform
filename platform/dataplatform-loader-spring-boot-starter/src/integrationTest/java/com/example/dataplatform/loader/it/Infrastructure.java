@@ -1,8 +1,15 @@
 package com.example.dataplatform.loader.it;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
+import java.io.InputStream;
 import java.io.StringReader;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.transport.rest5_client.Rest5ClientTransport;
@@ -43,6 +50,34 @@ public final class Infrastructure {
         registry.add("spring.rabbitmq.username", RABBIT::getAdminUsername);
         registry.add("spring.rabbitmq.password", RABBIT::getAdminPassword);
         registry.add("spring.elasticsearch.uris", () -> "http://" + ELASTICSEARCH.getHttpHostAddress());
+    }
+
+    /**
+     * Imports RabbitMQ definitions (exchanges, queues, bindings) from the test classpath, as the
+     * broker's bootstrap does with topology.json. Loaders don't create their queues.
+     */
+    public static void importTopology(String resource) {
+        try (InputStream in = Infrastructure.class.getResourceAsStream("/" + resource)) {
+            String credentials = RABBIT.getAdminUsername() + ":" + RABBIT.getAdminPassword();
+            HttpRequest request = HttpRequest.newBuilder(URI.create(RABBIT.getHttpUrl() + "/api/definitions"))
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)))
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(in.readAllBytes()))
+                    .build();
+            try (HttpClient http = HttpClient.newHttpClient()) {
+                HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                if (response.statusCode() / 100 != 2) {
+                    throw new IllegalStateException("Importing " + resource + " failed: " + response.statusCode() + " " + response.body());
+                }
+            }
+        }
+        catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
+        catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(ex);
+        }
     }
 
     /** A client of its own, for setting up and checking indexes outside a Spring context. */

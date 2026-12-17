@@ -1,7 +1,7 @@
 package com.example.dataplatform.service;
 
 import java.time.Duration;
-import java.util.Map;
+import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -13,7 +13,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * dataplatform:
  *   service:
  *     indexes:
- *       dp-example-product: classpath:elasticsearch/product.json
+ *       - dp-example-product
  * </pre>
  *
  * The limits protect the service and the cluster against expensive queries from (possibly
@@ -44,9 +44,12 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                            {@code totalElements} is the limit and {@code totalElementsExact}
  *                            is false, unless the search asks for an exact count. Counting
  *                            every match of a broad search on a large index is expensive.
- * @param indexes             indexes this service owns: alias to the location of the index
- *                            definition (settings and mappings JSON). They are created or
- *                            updated on startup, see {@link IndexInitializer}.
+ * @param indexCheckTimeout   how long the startup check of the indexes waits for an unreachable
+ *                            Elasticsearch before the startup fails, see {@link IndexVerifier}
+ * @param indexes             aliases of the indexes this service owns and reads from. They are
+ *                            created and changed outside the application (by the hosting
+ *                            provider, locally by the Compose bootstrap); the service checks
+ *                            them on startup, see {@link IndexVerifier}.
  */
 @ConfigurationProperties("dataplatform.service")
 public record ServiceProperties(
@@ -63,7 +66,8 @@ public record ServiceProperties(
         @DefaultValue("id") String tieBreakerField,
         @DefaultValue("1m") Duration snapshotKeepAlive,
         @DefaultValue("10000") int countLimit,
-        Map<String, String> indexes) {
+        @DefaultValue("2m") Duration indexCheckTimeout,
+        List<String> indexes) {
 
     public ServiceProperties {
         requirePositive("default-page-size", defaultPageSize);
@@ -94,12 +98,16 @@ public record ServiceProperties(
             throw new IllegalStateException("Property 'dataplatform.service.snapshot-keep-alive' must be at least "
                     + "1s, but is " + snapshotKeepAlive);
         }
-        indexes = indexes != null ? Map.copyOf(indexes) : Map.of();
+        if (indexCheckTimeout == null || indexCheckTimeout.isNegative()) {
+            throw new IllegalStateException("Property 'dataplatform.service.index-check-timeout' must not be "
+                    + "negative, but is " + indexCheckTimeout);
+        }
+        indexes = indexes != null ? List.copyOf(indexes) : List.of();
     }
 
     /** The defaults, e.g. for tests. */
     public static ServiceProperties defaults() {
-        return new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, null);
+        return new ServiceProperties(20, 100, 10, 5000, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, Duration.ofMinutes(2), null);
     }
 
     private static void requirePositive(String name, int value) {

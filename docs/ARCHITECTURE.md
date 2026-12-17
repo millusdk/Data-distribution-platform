@@ -33,7 +33,7 @@ Each logical internal system (`<sys>`) gets its own:
 | Topic exchange | `dp.<sys>.changes` (routing key = entity type) | broker bootstrap (`infra/rabbitmq/definitions`) |
 | Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks it exists |
 | Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | broker bootstrap; the loader checks it exists |
-| Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | service starter (created from the service's index definition) |
+| Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | hosting provider (locally the Compose bootstrap, from `infra/elasticsearch/indexes`); checked by the service |
 | Loader application per entity type | e.g. `example-loader` (products) | system team |
 | GraphQL service application | e.g. `example-service` | system team |
 
@@ -46,7 +46,7 @@ agree on it.
 |---|---|---|
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent`, `ChangeType` and `Topology` naming conventions. The contract for publishers. |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
-| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Index creation and mapping updates (`IndexInitializer`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
+| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
 | `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
 | `examples/example-service` | app | GraphQL schema and controller for products |
@@ -83,7 +83,7 @@ agree on it.
   accept and ignore them. A version guard (`version_type=external_gte`) was considered too: it
   needs a version from every source and doesn't cover deletes.
 - **Documents that don't fit the mapping** (for example, a new field under `dynamic: strict`, or a
-  value of the wrong type) go straight to the DLQ: update the service's index definition (or fix
+  value of the wrong type) go straight to the DLQ: have the index definition updated (or fix
   the data in the source), then replay them. The loader recognizes them by Elasticsearch's error
   type (`strict_dynamic_mapping_exception`, `document_parsing_exception`,
   `mapper_parsing_exception`, `action_request_validation_exception`), not by the HTTP status.
@@ -147,7 +147,7 @@ agree on it.
   the service, so the two are kept aligned by convention: only fields the JSON Schema requires
   (non-null) may be non-null in GraphQL. Enforcing required fields in Elasticsearch (an ingest
   pipeline as `index.final_pipeline`) was considered and works, but would move this into the
-  service's index definition, away from the source contract. Validation uses networknt
+  index definition, away from the source contract. Validation uses networknt
   `json-schema-validator` 3.x, which is built on Jackson 3 like the rest of the platform.
 - **The index heals itself: a background refresh of the oldest documents.** A delete whose
   event is lost, or dead-lettered and never replayed, would otherwise leave its document
@@ -182,11 +182,20 @@ agree on it.
   all be the same image with different settings.
 - **The loader doesn't know the data's structure; the service owns the index.** Only the internal
   system (which produces the data) and the service (whose GraphQL schema and queries depend on
-  it) need to know the model. The service keeps the index definition next to its schema
-  (`src/main/resources/elasticsearch/<entityType>.json`, registered in
-  `dataplatform.service.indexes`). On startup it creates the index, or applies additive mapping
-  changes to an existing one. `dynamic: strict` makes schema drift in the source visible as
+  it) need to know the model. The index definition is written for the service's queries, but
+  `dynamic: strict` makes schema drift in the source visible as
   dead-lettered messages instead of silently guessed field types.
+- **Indexes are infrastructure, created and changed by the hosting provider.** Like the
+  RabbitMQ topology, indexes are created before the applications are deployed, and mapping and
+  settings changes (replicas, analyzers, new fields, reindexing) go through the hosting
+  provider's process. The definitions live in `infra/elasticsearch/indexes` as the hand-over;
+  locally a bootstrap container applies them. The applications have no rights or code to manage
+  indexes. Instead, each service checks on startup that its indexes exist and map every field it
+  filters, sorts and searches on with a suitable type, plus the tie-breaker and `_dp.refreshedAt`,
+  and refuses to start otherwise. That turns drift between the definition the provider applied
+  and the service's expectations into a failed deployment, not into query errors. Startup waits
+  for an unreachable Elasticsearch (`index-check-timeout`) rather than failing at once, so
+  starting the platform and Elasticsearch together doesn't cause restarts.
 - **The platform has its own filter language instead of exposing Elasticsearch.** Some consumers
   query Elasticsearch directly today, which ties them to a specific Elasticsearch version and to
   the index layout. The GraphQL API instead offers typed filter inputs per entity type, with

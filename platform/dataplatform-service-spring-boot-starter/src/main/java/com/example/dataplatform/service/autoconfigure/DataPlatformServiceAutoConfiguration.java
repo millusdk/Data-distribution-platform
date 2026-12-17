@@ -7,7 +7,7 @@ import java.util.Set;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.service.DataPlatformExceptionResolver;
 import com.example.dataplatform.service.DocumentRepositoryFactory;
-import com.example.dataplatform.service.IndexInitializer;
+import com.example.dataplatform.service.IndexVerifier;
 import com.example.dataplatform.service.QueryCostInstrumentation;
 import com.example.dataplatform.service.QueryDepthInstrumentation;
 import com.example.dataplatform.service.ServiceProperties;
@@ -27,7 +27,6 @@ import org.springframework.boot.graphql.autoconfigure.GraphQlSourceBuilderCustom
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.graphql.ExecutionGraphQlService;
 
 /**
@@ -46,8 +45,9 @@ public class DataPlatformServiceAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    DocumentRepositoryFactory documentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties) {
-        return new DocumentRepositoryFactory(client, properties);
+    DocumentRepositoryFactory documentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties,
+            IndexVerifier indexVerifier) {
+        return new DocumentRepositoryFactory(client, properties, indexVerifier);
     }
 
     @Bean
@@ -59,9 +59,8 @@ public class DataPlatformServiceAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    IndexInitializer dataPlatformIndexInitializer(ElasticsearchClient client, ResourceLoader resourceLoader,
-            ServiceProperties properties) {
-        return new IndexInitializer(client, resourceLoader, properties.indexes());
+    IndexVerifier dataPlatformIndexVerifier(ElasticsearchClient client, ServiceProperties properties) {
+        return new IndexVerifier(client, properties);
     }
 
     @Bean

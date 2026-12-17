@@ -142,13 +142,17 @@ http://localhost:9200 (try `/dp-example-product/_search`).
    For a source that needs code (several calls, authentication, not HTTP), provide one
    `EntityLoader<T>` bean instead of a `source-url`.
 4. **Service.** Create a Spring Boot app that depends on `dataplatform-service-spring-boot-starter`.
-   - Add the index definition (settings and mappings) as `src/main/resources/elasticsearch/<entityType>.json`
-     and register it under `dataplatform.service.indexes`. The service creates the index on startup.
+   - Write the index definition (aliases, settings and mappings) and hand it to the hosting
+     provider, who creates the index before the service is deployed; add it to
+     `infra/elasticsearch/indexes` for the local stack. List the alias under
+     `dataplatform.service.indexes`. See [Elasticsearch indexes](#elasticsearch-indexes).
    - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`. The index must be
      one of `dataplatform.service.indexes`; any other name stops the startup, so a typo can't
      quietly return empty results. If an index disappears while the service runs, reads fail
      with "Data is temporarily unavailable" (logged as an error) rather than return nothing.
-     Restarting the service recreates it empty; a resync from the source refills it.
+     Once it is recreated (by the hosting provider), a resync from the source refills it.
+   - Pass the entity's `QueryFields` to `DocumentRepositoryFactory.create`, so the startup
+     checks that the index maps every field clients filter, sort and search on.
    - Add a schema under `src/main/resources/graphql/` plus `@QueryMapping` controllers. You can use
      the shared types in your schema: `PageInfo`, the filter inputs and `SortDirection`.
    - For filtering and sorting, see [Searching](#searching).
@@ -209,6 +213,38 @@ either: they publish to `dp.<sys>.changes`. For local development against a brok
 bootstrap, set `dataplatform.loader.declare-topology=true`, and the loader declares its part of
 the topology as described above.
 
+### Elasticsearch indexes
+
+Like the RabbitMQ topology, indexes are part of the shared infrastructure. The hosting provider
+creates them, and changes their mappings and settings, through its own process; the
+applications don't. Each index definition is a create-index request body (aliases, settings,
+mappings) under `infra/elasticsearch/indexes/`, named after the physical index, for example
+`dp-example-product-000001.json` with the alias `dp-example-product`. Those files are what is
+handed to the hosting provider. Settings such as the number of replicas are set per
+environment in that process; the files hold the local values.
+
+Every definition maps the platform's own field `_dp.refreshedAt` as `date` (see
+[Background refresh](#background-refresh)), also under `dynamic: strict`.
+
+Locally, the `elasticsearch-bootstrap` container creates every index of
+`infra/elasticsearch/indexes` that doesn't exist yet, before the services and loaders start. It
+leaves existing indexes alone: after changing a definition, recreate the local index
+(`docker compose down -v`, or delete the index and run
+`docker compose run --rm elasticsearch-bootstrap`).
+
+On startup, a service checks the indexes of `dataplatform.service.indexes` (and every physical
+index their alias points to), and refuses to start, naming each problem, if:
+
+- an index doesn't exist;
+- the tie-breaker field (`id`) isn't a keyword, or `_dp.refreshedAt` isn't a date;
+- a field of the `QueryFields` passed to `DocumentRepositoryFactory.create` isn't mapped, or is
+  mapped with a type its filters and sorts don't work on (for example a `number` field mapped
+  as `keyword`), or a search field isn't mapped.
+
+That catches a difference between what the hosting provider applied and what the service
+expects before a client sees errors. If Elasticsearch can't be reached, the check retries with
+a growing delay for `index-check-timeout` (2 minutes) before the startup fails.
+
 ### Processing events one at a time
 
 By default a loader processes events concurrently (`spring.rabbitmq.listener.simple.*`), and
@@ -244,8 +280,9 @@ the source (404 or 410) is removed. That covers a delete whose event was lost, w
 "republish all" in the source can't reach. A document that holds an older state is corrected.
 
 - Every document the loader stores gets a hidden field, `_dp.refreshedAt`: when the loader last
-  fetched it. The service starter adds `_dp` to the mapping of every index, also under
-  `dynamic: strict`, and leaves it out of everything it reads, so clients never see it. Source
+  fetched it. Every index definition maps it (`_dp.refreshedAt` as `date`), also under
+  `dynamic: strict`; the service checks that on startup. The service leaves it out of
+  everything it reads, so clients never see it. Source
   data must not use a top-level field `_dp`: the loader replaces it.
 - Every `interval`, if no events wait in the queue, the loader puts refresh events for up to
   `batch-size` documents not refreshed for `min-age` on its own queue, oldest first. They are
@@ -268,9 +305,8 @@ dataplatform:
 To refresh entities on demand, for example from an admin endpoint of your own, inject the
 loader's `EntityRefresher` and call `refresher.refresh(List.of(id), "manual")`.
 
-**Deploy services before loaders** when moving to this version: until a service has added
-`_dp` to its index's mapping, a `strict` mapping rejects the loader's documents, and they go to
-the DLQ.
+**Map `_dp` before deploying loaders** of this version: until the index maps `_dp`, a `strict`
+mapping rejects the loader's documents, and they go to the DLQ.
 
 ### Authenticating to the source system
 
@@ -534,7 +570,8 @@ service starter generates the GraphQL types for them. To add filtering to a serv
 | `dataplatform.loader.refresh.batch-size` | `100` | Documents refreshed at most per interval |
 | `dataplatform.loader.refresh.min-age` | `1d` | Documents refreshed more recently are left alone |
 | `dataplatform.loader.schema` | (none) | JSON Schema every fetched document must match; others are dead-lettered (see [Validating documents](#validating-documents-against-a-json-schema)) |
-| `dataplatform.service.indexes.<alias>` | | Location of the index definition (settings and mappings) of an index the service owns; created or updated on startup |
+| `dataplatform.service.indexes` | | Aliases of the indexes the service owns and reads from; checked on startup, created outside the application |
+| `dataplatform.service.index-check-timeout` | `2m` | How long the startup check of the indexes waits for an unreachable Elasticsearch before the startup fails |
 | `dataplatform.service.default-page-size` | `20` | Default page size |
 | `dataplatform.service.max-page-size` | `100` | Largest page size a client may request |
 | `dataplatform.service.max-filter-depth` | `5` | Maximum nesting of `and`, `or` and `not` in a search filter (the top level counts as 1) |

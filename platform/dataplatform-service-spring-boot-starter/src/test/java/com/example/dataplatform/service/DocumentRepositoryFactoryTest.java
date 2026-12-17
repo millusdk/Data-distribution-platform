@@ -3,10 +3,13 @@ package com.example.dataplatform.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.Map;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import co.elastic.clients.elasticsearch.indices.ElasticsearchIndicesClient;
+import com.example.dataplatform.service.query.QueryFields;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.context.properties.bind.Binder;
@@ -14,27 +17,47 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 
 class DocumentRepositoryFactoryTest {
 
-    private final DocumentRepositoryFactory factory = new DocumentRepositoryFactory(mock(ElasticsearchClient.class),
-            new Binder(new MapConfigurationPropertySource(Map.of(
-                    "dataplatform.service.indexes.dp-example-product", "classpath:elasticsearch/product.json",
-                    "dataplatform.service.indexes.dp-example-order", "classpath:elasticsearch/order.json")))
-                    .bind("dataplatform.service", ServiceProperties.class).get());
+    private final ElasticsearchClient client = mock(ElasticsearchClient.class);
+    private final ServiceProperties properties = new Binder(new MapConfigurationPropertySource(Map.of(
+            "dataplatform.service.indexes[0]", "dp-demo-product",
+            "dataplatform.service.indexes[1]", "dp-demo-order")))
+            .bind("dataplatform.service", ServiceProperties.class).get();
+    private final DocumentRepositoryFactory factory;
 
     record Product(String id) {
     }
 
+    DocumentRepositoryFactoryTest() throws Exception {
+        ElasticsearchIndicesClient indices = mock(ElasticsearchIndicesClient.class);
+        when(client.indices()).thenReturn(indices);
+        when(indices.getMapping(IndexVerifierTest.anyRequest()))
+                .thenReturn(IndexVerifierTest.mapping(IndexVerifierTest.PRODUCT_MAPPING));
+        IndexVerifier verifier = new IndexVerifier(client, properties);
+        verifier.afterPropertiesSet();
+        factory = new DocumentRepositoryFactory(client, properties, verifier);
+    }
+
     @Test
     void createsARepositoryForAnIndexTheServiceOwns() {
-        assertThat(factory.create("dp-example-product", Product.class, "name").index())
-                .isEqualTo("dp-example-product");
+        assertThat(factory.create("dp-demo-product", Product.class, IndexVerifierTest.productFields(), "name^3")
+                .index()).isEqualTo("dp-demo-product");
     }
 
     @Test
     void refusesAnIndexTheServiceDoesNotOwn() {
         assertThatIllegalStateException()
-                .isThrownBy(() -> factory.create("dp-example-prodcut", Product.class, "name"))
-                .withMessageContaining("index 'dp-example-prodcut'")
+                .isThrownBy(() -> factory.create("dp-demo-prodcut", Product.class, "name"))
+                .withMessageContaining("index 'dp-demo-prodcut'")
                 .withMessageContaining("dataplatform.service.indexes")
-                .withMessageContaining("[dp-example-order, dp-example-product]");
+                .withMessageContaining("[dp-demo-order, dp-demo-product]");
+    }
+
+    @Test
+    void refusesFieldsTheIndexDoesntMap() {
+        QueryFields fields = QueryFields.builder("Product").number("weight", "weight").build();
+
+        assertThatIllegalStateException()
+                .isThrownBy(() -> factory.create("dp-demo-product", Product.class, fields, "name"))
+                .withMessageContaining("query field 'weight' (NUMBER): 'weight' is not mapped");
     }
 }

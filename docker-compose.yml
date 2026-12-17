@@ -40,6 +40,18 @@ services:
       timeout: 10s
       retries: 20
 
+  # Creates the indexes of infra/elasticsearch/indexes that don't exist yet, then exits. In the
+  # real environments the hosting provider creates and changes indexes; services only check them.
+  elasticsearch-bootstrap:
+    image: curlimages/curl:8.17.0
+    entrypoint: ["sh", "/bootstrap/bootstrap.sh"]
+    volumes:
+      - ./infra/elasticsearch:/bootstrap:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    restart: "no"
+
   # --- Example applications (profile "examples") ---
 
   example-internal-system:
@@ -71,11 +83,9 @@ services:
     depends_on:
       rabbitmq:
         condition: service_healthy
-      elasticsearch:
-        condition: service_healthy
-      # The service creates the index the loader writes to (writes are retried until it exists)
-      example-service:
-        condition: service_started
+      # The index the loader writes to must exist, or Elasticsearch would create it unmapped
+      elasticsearch-bootstrap:
+        condition: service_completed_successfully
 
   example-service:
     profiles: ["examples"]
@@ -88,8 +98,9 @@ services:
     ports:
       - "8080:8080"
     depends_on:
-      elasticsearch:
-        condition: service_healthy
+      # The service checks its indexes on startup; they must exist
+      elasticsearch-bootstrap:
+        condition: service_completed_successfully
 
 volumes:
   rabbitmq-data:

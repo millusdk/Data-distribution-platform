@@ -154,7 +154,7 @@ class QueryCostInstrumentationTest {
     }
 
     private static ServiceProperties withMaxCost(int maxQueryCost) {
-        return new ServiceProperties(20, 100, 10, maxQueryCost, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, null);
+        return new ServiceProperties(20, 100, 10, maxQueryCost, 10, 5, 50, 256, 2, Duration.ofSeconds(5), "id", Duration.ofMinutes(1), 10_000, Duration.ofMinutes(2), null);
     }
 
     private static GraphQLSchema schema() {

@@ -11,13 +11,13 @@ import org.slf4j.LoggerFactory;
  * through the {@link EntityLoader} and stores it in the loader's index, or removes the
  * document when the entity no longer exists.
  * <p>
- * The internal system is the source of truth and always wins: every event, including a
- * {@code DELETE}, fetches the current state, and what the fetch returns is written without
- * comparing it to what is stored. The change type is only informational. Processing the same
- * event twice, or events out of order, therefore converges to the internal system's state.
+ * The internal system is the source of truth and always wins: an event only says which entity
+ * changed, every event fetches the current state, and what the fetch returns is written without
+ * comparing it to what is stored. Processing the same event twice, or events out of order,
+ * therefore converges to the internal system's state.
  * <p>
- * The document id is always the {@code entityId} of the event, for upserts and deletes alike,
- * so a delete removes exactly the document an earlier upsert wrote.
+ * The document id is always the {@code entityId} of the event, whether the entity is stored or
+ * removed, so a removal deletes exactly the document an earlier event stored.
  */
 public class ChangeEventProcessor {
 
@@ -66,14 +66,14 @@ public class ChangeEventProcessor {
         Optional<?> document = loader.fetch(documentId);
         if (document.isEmpty()) {
             store.delete(index, documentId);
-            log.debug("Removed {} {}: it no longer exists (event {}, {})",
-                    event.entityType(), event.entityId(), event.eventId(), event.changeType());
+            log.debug("Removed {} {}: it no longer exists (event {})",
+                    event.entityType(), event.entityId(), event.eventId());
             return Outcome.REMOVED;
         }
         validator.validate(documentId, document.get());
         store.upsert(index, documentId, document.get());
-        log.debug("Stored {} {} (event {}, {})",
-                event.entityType(), event.entityId(), event.eventId(), event.changeType());
+        log.debug("Stored {} {} (event {})",
+                event.entityType(), event.entityId(), event.eventId());
         return Outcome.STORED;
     }
 }

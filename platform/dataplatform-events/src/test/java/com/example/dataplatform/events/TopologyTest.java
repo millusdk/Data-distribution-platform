@@ -23,9 +23,8 @@ class TopologyTest {
 
     @Test
     void appliesDefaults() {
-        ChangeEvent event = new ChangeEvent(null, "example", "product", "1", null, null, null);
+        ChangeEvent event = new ChangeEvent(null, "example", "product", "1", null, null);
         assertThat(event.eventId()).isNotBlank();
-        assertThat(event.changeType()).isEqualTo(ChangeType.UPSERT);
         assertThat(event.occurredAt()).isNotNull();
         assertThat(event.metadata()).isEmpty();
     }

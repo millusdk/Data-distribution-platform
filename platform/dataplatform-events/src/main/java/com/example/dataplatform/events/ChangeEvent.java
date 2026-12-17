@@ -6,12 +6,17 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Notification published by an internal system when one of its entities changes.
+ * Notification published by an internal system when one of its entities is created, changed or
+ * deleted. All three are the same event: it says which entity to look at, not what happened to it.
  * <p>
  * The event is a "thin" notification: it carries only the id of the changed entity and some
  * metadata, never the data itself. The loader always fetches the current state from the
  * internal system, which makes processing idempotent and tolerant of duplicates and
  * out-of-order delivery.
+ * <p>
+ * Loaders ignore fields they don't know, so fields can be added to the contract without
+ * breaking older loaders, and publishers that send more (such as a {@code changeType}, which
+ * earlier versions had) keep working.
  * <p>
  * JSON form (as published on RabbitMQ):
  * <pre>{@code
@@ -20,7 +25,6 @@ import java.util.UUID;
  *   "sourceSystem": "example",
  *   "entityType": "product",
  *   "entityId": "42",
- *   "changeType": "UPSERT",
  *   "occurredAt": "2026-12-16T10:15:30Z",
  *   "metadata": { "changedBy": "batch-job" }
  * }
@@ -30,7 +34,6 @@ import java.util.UUID;
  * @param sourceSystem logical name of the internal system, e.g. {@code example}
  * @param entityType   type of entity within that system, e.g. {@code product}
  * @param entityId     id of the changed entity in the internal system
- * @param changeType   whether the entity was upserted or deleted
  * @param occurredAt   when the change happened in the internal system
  * @param metadata     free-form extra information (never required for processing)
  */
@@ -39,7 +42,6 @@ public record ChangeEvent(
         String sourceSystem,
         String entityType,
         String entityId,
-        ChangeType changeType,
         Instant occurredAt,
         Map<String, String> metadata) {
 
@@ -47,20 +49,16 @@ public record ChangeEvent(
         Objects.requireNonNull(entityType, "entityType is required");
         Objects.requireNonNull(entityId, "entityId is required");
         eventId = eventId != null ? eventId : UUID.randomUUID().toString();
-        changeType = changeType != null ? changeType : ChangeType.UPSERT;
         occurredAt = occurredAt != null ? occurredAt : Instant.now();
         metadata = metadata != null ? Map.copyOf(metadata) : Map.of();
     }
 
-    public static ChangeEvent upsert(String sourceSystem, String entityType, String entityId) {
-        return new ChangeEvent(null, sourceSystem, entityType, entityId, ChangeType.UPSERT, null, null);
-    }
-
-    public static ChangeEvent delete(String sourceSystem, String entityType, String entityId) {
-        return new ChangeEvent(null, sourceSystem, entityType, entityId, ChangeType.DELETE, null, null);
+    /** An event for the entity, with a new event id and the current time. */
+    public static ChangeEvent of(String sourceSystem, String entityType, String entityId) {
+        return new ChangeEvent(null, sourceSystem, entityType, entityId, null, null);
     }
 
     public ChangeEvent withMetadata(Map<String, String> extra) {
-        return new ChangeEvent(eventId, sourceSystem, entityType, entityId, changeType, occurredAt, extra);
+        return new ChangeEvent(eventId, sourceSystem, entityType, entityId, occurredAt, extra);
     }
 }

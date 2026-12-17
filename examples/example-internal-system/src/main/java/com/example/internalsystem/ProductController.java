@@ -47,7 +47,7 @@ class ProductController {
         if (!store.delete(id)) {
             return ResponseEntity.notFound().build();
         }
-        publisher.productDeleted(id);
+        publisher.productChanged(id);
         return ResponseEntity.noContent().build();
     }
 

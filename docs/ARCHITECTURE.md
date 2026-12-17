@@ -15,8 +15,8 @@ through GraphQL.
                               Clients ◀──(6) GraphQL── Service ◀──(5) get/search ─────┘
 ```
 
-1. The internal system publishes a *thin* `ChangeEvent` (entity type, entity id, change type,
-   metadata) to its exchange.
+1. The internal system publishes a *thin* `ChangeEvent` (entity type, entity id, metadata)
+   to its exchange. It says which entity changed, not how.
 2. The loader for that entity type consumes the event from the entity type's queue.
 3. The loader fetches the **current** state from the internal system's API, as JSON.
 4. The loader writes that JSON unchanged to the entity type's index, or deletes the document if
@@ -44,7 +44,7 @@ agree on it.
 
 | Module | Kind | Contents |
 |---|---|---|
-| `platform/dataplatform-events` | plain Java library | `ChangeEvent`, `ChangeType` and `Topology` naming conventions. The contract for publishers. |
+| `platform/dataplatform-events` | plain Java library | `ChangeEvent` and the `Topology` naming conventions. The contract for publishers. |
 | `platform/dataplatform-opentelemetry` | Spring library | OpenTelemetry for loaders and services (both starters depend on it): OTLP export of metrics and traces, off until an endpoint is configured (`ExportDefaults`), and Elasticsearch client calls as spans (`ElasticsearchTracingAutoConfiguration`) |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
 | `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
@@ -55,15 +55,15 @@ agree on it.
 
 ## Consistency model
 
-- **The source always wins.** Every event, `DELETE` included, makes the loader fetch the current
-  state, and whatever the fetch returns is written unconditionally. There are no version checks,
-  so the loader never reads a field of the data. The change type in the event is informational
-  only. Duplicate, replayed or out-of-order events all converge to the source's state. A `DELETE`
-  event for an entity that was recreated in the meantime stores the recreated entity.
+- **The source always wins.** Every event makes the loader fetch the current state, and whatever
+  the fetch returns is written unconditionally. There are no version checks, so the loader never
+  reads a field of the data. The event says only which entity changed, not how: a creation, a
+  change and a deletion are the same event. Duplicate, replayed or out-of-order events all
+  converge to the source's state; an entity deleted and recreated in the meantime is stored.
 - **Deletes.** A fetch answered with `404` or `410` removes the document.
 - **Document id.** The document id in Elasticsearch is always the `entityId` of the change event,
-  for upserts and deletes alike. A delete therefore removes exactly the document an earlier
-  upsert wrote, and services look documents up by the same id. The id is never taken from the
+  whether the entity is stored or removed. A removal therefore deletes exactly the document an
+  earlier event stored, and services look documents up by the same id. The id is never taken from the
   document's content. If a source's ids need normalizing, the publisher does that in the event.
   Ids aren't validated by the platform: only known internal systems publish events, and meeting
   the id requirements (unique, stable, at most 512 bytes, no surrounding whitespace or control
@@ -175,7 +175,7 @@ agree on it.
   "resync finished" signal, which concurrency and delayed retries make hard).
 - **Longer outages.** An outage that lasts longer than all retries together still moves the
   events of that period to the DLQ, which then need to be replayed (see the roadmap).
-- **Initial load and resync.** These replay `UPSERT` events for all ids. The example system has
+- **Initial load and resync.** These publish an event for every id. The example system has
   `POST /admin/products/republish`.
 
 ## Decisions and trade-offs

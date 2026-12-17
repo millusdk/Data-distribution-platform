@@ -35,12 +35,9 @@ public class ChangeEventPublisher {
         this.system = system;
     }
 
+    /** Created, changed or deleted: the same event, the loader fetches the current state. */
     public void productChanged(String id) {
-        publish(ChangeEvent.upsert(system, "product", id));
-    }
-
-    public void productDeleted(String id) {
-        publish(ChangeEvent.delete(system, "product", id));
+        publish(ChangeEvent.of(system, "product", id));
     }
 
     private void publish(ChangeEvent event) {
@@ -49,7 +46,7 @@ public class ChangeEventPublisher {
                 .setMessageId(event.eventId())
                 .build();
         rabbitTemplate.send(Topology.exchange(system), Topology.routingKey(event.entityType()), message);
-        log.info("Published {} {} {} (event {})", event.changeType(), event.entityType(), event.entityId(),
+        log.info("Published change of {} {} (event {})", event.entityType(), event.entityId(),
                 event.eventId());
     }
 }

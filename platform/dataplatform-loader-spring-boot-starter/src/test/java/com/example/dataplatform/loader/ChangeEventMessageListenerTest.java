@@ -48,6 +48,17 @@ class ChangeEventMessageListenerTest {
     }
 
     @Test
+    void fieldsTheContractDoesNotHaveAreIgnored() throws Exception {
+        // As sent by publishers written against earlier versions, or newer ones
+        listener.onMessage(message("{\"entityType\":\"item\",\"entityId\":\"1\",\"changeType\":\"DELETE\","
+                + "\"schemaVersion\":2}", null), channel);
+
+        verify(processor).process(any(ChangeEvent.class));
+        verify(channel).basicAck(TAG, false);
+        verifyNoInteractions(deadLetters);
+    }
+
+    @Test
     void transientFailureIsRejectedForDelayedRetry() throws Exception {
         doThrow(new IllegalStateException("source down")).when(processor).process(any());
 

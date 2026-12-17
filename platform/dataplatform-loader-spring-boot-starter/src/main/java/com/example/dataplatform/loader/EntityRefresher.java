@@ -13,8 +13,7 @@ import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.core.RabbitOperations;
 
 /**
- * Asks the loader to fetch entities from the source again: it puts an {@code UPSERT} change
- * event for each id on the loader's own queue. Each is processed like any change event: the
+ * Asks the loader to fetch entities from the source again: it puts a change event for each id on the loader's own queue. Each is processed like any change event: the
  * current state is stored, or the document is removed when the entity no longer exists, with
  * the usual retries, dead-lettering and {@code sequential} processing.
  * <p>
@@ -46,7 +45,7 @@ public class EntityRefresher {
      */
     public void refresh(Collection<String> entityIds, String origin) {
         for (String entityId : entityIds) {
-            ChangeEvent event = ChangeEvent.upsert(properties.system(), properties.entityType(), entityId)
+            ChangeEvent event = ChangeEvent.of(properties.system(), properties.entityType(), entityId)
                     .withMetadata(Map.of(ORIGIN, origin));
             var message = MessageBuilder.withBody(jsonMapper.writeValueAsBytes(event))
                     .setContentType(MessageProperties.CONTENT_TYPE_JSON)

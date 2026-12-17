@@ -100,12 +100,20 @@ http://localhost:9200 (try `/dp-example-product/_search`).
    queue, dead-letter queue and bindings to the broker's bootstrap, and apply it before the
    loader or the internal system is deployed. See [RabbitMQ topology](#rabbitmq-topology).
 2. **Publisher (in the internal system).** Publish a JSON `ChangeEvent` to exchange
-   `dp.<system>.changes` with routing key `<entityType>`.
+   `dp.<system>.changes` with routing key `<entityType>` whenever an entity is created, changed
+   or deleted. It is the same event in all three cases: it says which entity to look at, and the
+   loader fetches its current state (or removes the document when the entity is gone).
 
    ```json
    {"eventId":"…","sourceSystem":"crm","entityType":"customer","entityId":"123",
-    "changeType":"UPSERT","occurredAt":"2026-12-16T10:15:30Z","metadata":{}}
+    "occurredAt":"2026-12-16T10:15:30Z","metadata":{}}
    ```
+
+   Only `entityType` and `entityId` are required. Loaders ignore fields they don't know, so
+   fields can be added to the contract without breaking anything, and a publisher may send more,
+   such as a `changeType` (which earlier versions of the contract had). Renaming or redefining
+   `entityType` or `entityId` is a breaking change: it needs a coordinated migration, not a
+   version field.
 
    **Requirements for entity ids.** The `entityId` identifies the entity for good: it is the
    document id in Elasticsearch, the id clients look the entity up by, and it is put into the

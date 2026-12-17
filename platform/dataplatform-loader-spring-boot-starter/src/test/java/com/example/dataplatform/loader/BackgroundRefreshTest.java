@@ -118,7 +118,6 @@ class BackgroundRefreshTest {
         assertThat(event.path("entityId").asString()).isEqualTo("7");
         assertThat(event.path("entityType").asString()).isEqualTo("customer");
         assertThat(event.path("sourceSystem").asString()).isEqualTo("crm");
-        assertThat(event.path("changeType").asString()).isEqualTo("UPSERT");
         assertThat(event.path("metadata").path("origin").asString()).isEqualTo("background-refresh");
         assertThat(sent.get(0).getMessageProperties().getContentType()).isEqualTo("application/json");
     }

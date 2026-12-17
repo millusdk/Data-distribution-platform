@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.amqp.AmqpRejectAndDontRequeueException;
@@ -171,7 +172,11 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
 
     private ChangeEvent parse(Message message) {
         try {
-            return jsonMapper.readValue(message.getBody(), ChangeEvent.class);
+            // Unknown fields are ignored whatever the application configured, so the contract can
+            // grow, and publishers that still send a changeType keep working
+            return jsonMapper.readerFor(ChangeEvent.class)
+                    .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .readValue(message.getBody());
         }
         catch (JacksonException | IllegalArgumentException | NullPointerException ex) {
             throw new UnprocessableEventException("Malformed change event: " + ex.getMessage(), ex);

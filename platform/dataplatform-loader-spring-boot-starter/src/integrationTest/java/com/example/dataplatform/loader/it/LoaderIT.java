@@ -59,19 +59,28 @@ class LoaderIT {
     }
 
     @Test
-    void anUpsertIsStoredAndADeleteRemovesIt() {
+    void anExistingEntityIsStoredAndOneThatIsGoneIsRemoved() {
         source.put("1", Map.of("name", "Mug", "price", 4.5));
 
-        publish("1", "UPSERT");
+        publish("1");
 
         await().atMost(TIMEOUT).untilAsserted(() -> assertThat(document("1"))
                 .containsEntry("name", "Mug")
                 .containsKey("_dp"));
 
         source.remove("1");
-        publish("1", "DELETE");
+        publish("1");
 
         await().atMost(TIMEOUT).until(() -> document("1") == null);
+    }
+
+    @Test
+    void anEventWithAChangeTypeFromEarlierVersionsIsProcessed() {
+        source.put("5", Map.of("name", "Shelf"));
+
+        send("{\"entityType\":\"item\",\"entityId\":\"5\",\"changeType\":\"UPDATED\"}".getBytes());
+
+        await().atMost(TIMEOUT).until(() -> document("5") != null);
     }
 
     @Test
@@ -80,7 +89,7 @@ class LoaderIT {
         source.failNext("2", 1);
         long start = System.nanoTime();
 
-        publish("2", "UPSERT");
+        publish("2");
 
         await().atMost(TIMEOUT).until(() -> document("2") != null);
         assertThat(source.fetches("2")).isEqualTo(2);
@@ -93,7 +102,7 @@ class LoaderIT {
         source.put("3", Map.of("name", "Chair"));
         source.failNext("3", Integer.MAX_VALUE);
 
-        String messageId = publish("3", "UPSERT");
+        String messageId = publish("3");
 
         Message deadLetter = awaitDeadLetter(messageId);
         assertThat(source.fetches("3")).isEqualTo(3); // first attempt and 2 retries
@@ -117,7 +126,7 @@ class LoaderIT {
     void aDocumentElasticsearchRejectsIsDeadLetteredWithoutRetries() {
         source.put("4", Map.of("name", "Desk", "colour", "oak"));
 
-        String messageId = publish("4", "UPSERT");
+        String messageId = publish("4");
 
         Message deadLetter = awaitDeadLetter(messageId);
         assertThat(source.fetches("4")).isEqualTo(1);
@@ -125,9 +134,9 @@ class LoaderIT {
                 .contains("dynamic introduction of [colour]");
     }
 
-    private String publish(String id, String changeType) {
+    private String publish(String id) {
         return send(("{\"sourceSystem\":\"" + SYSTEM + "\",\"entityType\":\"item\",\"entityId\":\"" + id
-                + "\",\"changeType\":\"" + changeType + "\"}").getBytes());
+                + "\"}").getBytes());
     }
 
     private String send(byte[] body) {

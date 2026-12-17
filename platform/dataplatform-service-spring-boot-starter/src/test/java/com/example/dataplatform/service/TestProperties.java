@@ -13,8 +13,8 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 import org.springframework.validation.beanvalidation.SpringValidatorAdapter;
 
 /**
- * Binds {@link ServiceProperties} the way the application does, so tests get the same defaults and the
- * same validation, without repeating them.
+ * Binds {@link ServiceProperties} the way the application does, so tests get the same defaults
+ * and the same validation, without repeating them.
  */
 public final class TestProperties {
 
@@ -27,9 +27,9 @@ public final class TestProperties {
     }
 
     /**
-     * @param keyValues property names below {@code dataplatform.service} and their values, in pairs,
-     *                  e.g. {@code "retry.max-retries", "3"}; a
-     *                  {@code null} value leaves the property out
+     * @param keyValues property names below {@code dataplatform.service} and their values, in
+     *                  pairs, e.g. {@code "max-page-size", "50"}; a {@code null} value leaves the
+     *                  property out
      * @throws BindException if a value is missing or invalid, as on startup
      */
     public static ServiceProperties service(String... keyValues) {

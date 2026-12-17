@@ -3,7 +3,6 @@ package com.example.dataplatform.loader;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
-import com.example.dataplatform.events.Topology;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.MeterBinder;
@@ -61,7 +60,7 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
     public void update() {
         try {
             queueDepth.set(Queues.messageCount(admin, properties.queueName()));
-            deadLetterDepth.set(Queues.messageCount(admin, Topology.deadLetterQueue(properties.queueName())));
+            deadLetterDepth.set(Queues.messageCount(admin, properties.deadLetterQueueName()));
         }
         catch (RuntimeException ex) {
             log.debug("Could not read the queue depths: {}", ex.toString());

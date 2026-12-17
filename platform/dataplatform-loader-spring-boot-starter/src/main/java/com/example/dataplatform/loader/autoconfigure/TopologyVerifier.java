@@ -2,7 +2,6 @@ package com.example.dataplatform.loader.autoconfigure;
 
 import java.util.List;
 
-import com.example.dataplatform.events.Topology;
 import com.example.dataplatform.loader.LoaderProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,7 +41,7 @@ class TopologyVerifier implements SmartInitializingSingleton {
 
     @Override
     public void afterSingletonsInstantiated() {
-        List<String> queues = List.of(properties.queueName(), Topology.deadLetterQueue(properties.queueName()));
+        List<String> queues = List.of(properties.queueName(), properties.deadLetterQueueName());
         for (String queue : queues) {
             if (admin.getQueueInfo(queue) == null) {
                 throw new IllegalStateException("Queue " + queue + " does not exist. " + SEE_README);

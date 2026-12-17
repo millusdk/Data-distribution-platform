@@ -61,16 +61,18 @@ public final class Infrastructure {
      */
     public static void importTopology(String resource) {
         try (InputStream in = Infrastructure.class.getResourceAsStream("/" + resource)) {
-            String credentials = RABBIT.getAdminUsername() + ":" + RABBIT.getAdminPassword();
+            String credentials = Base64.getEncoder().encodeToString(
+                    (RABBIT.getAdminUsername() + ":" + RABBIT.getAdminPassword()).getBytes(StandardCharsets.UTF_8));
             HttpRequest request = HttpRequest.newBuilder(URI.create(RABBIT.getHttpUrl() + "/api/definitions"))
                     .header("Content-Type", "application/json")
-                    .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(credentials.getBytes(StandardCharsets.UTF_8)))
+                    .header("Authorization", "Basic " + credentials)
                     .POST(HttpRequest.BodyPublishers.ofByteArray(in.readAllBytes()))
                     .build();
             try (HttpClient http = HttpClient.newHttpClient()) {
                 HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
                 if (response.statusCode() / 100 != 2) {
-                    throw new IllegalStateException("Importing " + resource + " failed: " + response.statusCode() + " " + response.body());
+                    throw new IllegalStateException("Importing " + resource + " failed: " + response.statusCode()
+                            + " " + response.body());
                 }
             }
         }
@@ -85,8 +87,8 @@ public final class Infrastructure {
 
     /** A client of its own, for setting up and checking indexes outside a Spring context. */
     public static ElasticsearchClient elasticsearch() {
-        Rest5Client restClient = Rest5Client.builder(new HttpHost("http", ELASTICSEARCH.getHost(), ELASTICSEARCH.getMappedPort(9200)))
-                .build();
+        Rest5Client restClient = Rest5Client.builder(
+                new HttpHost("http", ELASTICSEARCH.getHost(), ELASTICSEARCH.getMappedPort(9200))).build();
         return new ElasticsearchClient(new Rest5ClientTransport(restClient, new Jackson3JsonpMapper()));
     }
 

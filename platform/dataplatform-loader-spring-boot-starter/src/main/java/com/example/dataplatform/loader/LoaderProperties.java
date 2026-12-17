@@ -94,6 +94,11 @@ public record LoaderProperties(
         return Topology.queue(system, entityType);
     }
 
+    /** The dead-letter queue of {@link #queueName()}: {@code dp.<system>.<entityType>.dlq}. */
+    public String deadLetterQueueName() {
+        return Topology.deadLetterQueue(queueName());
+    }
+
     /** The index alias this loader writes to. */
     public String indexName() {
         return index != null ? index : Topology.index(system, entityType);

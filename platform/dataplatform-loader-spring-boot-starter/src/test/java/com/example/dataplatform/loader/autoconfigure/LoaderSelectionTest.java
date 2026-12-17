@@ -1,13 +1,9 @@
 package com.example.dataplatform.loader.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
-import static org.mockito.Mockito.mock;
 
 import java.util.Optional;
 
-import com.example.dataplatform.loader.DocumentStore;
-import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.LoaderProperties;
@@ -15,43 +11,42 @@ import com.example.dataplatform.loader.TestProperties;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
-import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
-import org.springframework.boot.http.client.HttpClientSettings;
-import org.springframework.web.client.RestClient;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 /**
  * Which {@link EntityLoader} a loader uses: the HTTP loader for a {@code source-url} unless the
- * application has its own, never both.
+ * application has its own. That both are configured is refused by {@link LoaderSetupCheck}.
  */
 class LoaderSelectionTest {
 
-    private final DataPlatformLoaderAutoConfiguration configuration = new DataPlatformLoaderAutoConfiguration();
-    private final JsonMapper jsonMapper = JsonMapper.shared();
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(HttpSourceConfiguration.class)
+            .withBean(JsonMapper.class, JsonMapper::shared);
 
     @Test
     void theHttpLoaderServesASourceUrl() {
-        LoaderProperties properties = properties("http://crm/{id}");
-        HttpJsonEntityLoader loader = HttpSourceConfiguration.httpLoader(properties, RestClient.builder(),
-                ClientHttpRequestFactoryBuilder.detect(), HttpClientSettings.defaults(), null, jsonMapper);
-
-        assertThat(configuration.dataPlatformChangeEventProcessor(properties, loader, jsonMapper, mock(DocumentStore.class),
-                DocumentValidator.NONE)).isNotNull();
+        runner.withBean(LoaderProperties.class, () -> properties("http://crm/{id}"))
+                .run(context -> assertThat(context).getBean(EntityLoader.class)
+                        .isInstanceOf(HttpJsonEntityLoader.class));
     }
 
     @Test
-    void aCustomLoaderIsUsedWithoutSourceUrl() {
+    void anEntityLoaderOfTheApplicationReplacesTheHttpLoader() {
         EntityLoader<?> custom = id -> Optional.empty();
 
-        assertThat(configuration.dataPlatformChangeEventProcessor(properties(null), custom, jsonMapper,
-                mock(DocumentStore.class), DocumentValidator.NONE)).isNotNull();
+        runner.withBean(LoaderProperties.class, () -> properties(null))
+                .withBean("customLoader", EntityLoader.class, () -> custom)
+                .run(context -> {
+                    assertThat(context).doesNotHaveBean(HttpJsonEntityLoader.class);
+                    assertThat(context.getBean(EntityLoader.class)).isSameAs(custom);
+                });
     }
 
     @Test
-    void withoutSourceUrlOrCustomLoaderTheStartupNamesTheProperty() {
-        assertThatIllegalStateException()
-                .isThrownBy(() -> new HttpSourceConfiguration().dataPlatformHttpEntityLoader(properties(null), null, null, null, null,
-                        jsonMapper))
-                .withMessageContaining("dataplatform.loader.source-url' must be set");
+    void withoutSourceUrlOrEntityLoaderTheStartupNamesTheProperty() {
+        runner.withBean(LoaderProperties.class, () -> properties(null))
+                .run(context -> assertThat(context).hasFailed().getFailure()
+                        .rootCause().hasMessageContaining("dataplatform.loader.source-url' must be set"));
     }
 
     private static LoaderProperties properties(String sourceUrl) {

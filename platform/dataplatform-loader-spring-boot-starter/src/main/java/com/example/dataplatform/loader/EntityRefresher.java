@@ -27,7 +27,7 @@ public class EntityRefresher {
     private static final Logger log = LoggerFactory.getLogger(EntityRefresher.class);
 
     /** Metadata key naming why the platform published a refresh event. */
-    public static final String ORIGIN = "origin";
+    public static final String ORIGIN_KEY = "origin";
 
     private final RabbitOperations rabbit;
     private final JsonMapper jsonMapper;
@@ -47,7 +47,7 @@ public class EntityRefresher {
     public void refresh(Collection<String> entityIds, String origin) {
         for (String entityId : entityIds) {
             ChangeEvent event = ChangeEvent.of(properties.system(), properties.entityType(), entityId)
-                    .withMetadata(Map.of(ORIGIN, origin));
+                    .withMetadata(Map.of(ORIGIN_KEY, origin));
             var message = MessageBuilder.withBody(jsonMapper.writeValueAsBytes(event))
                     .setContentType(MessageProperties.CONTENT_TYPE_JSON)
                     .setMessageId(event.eventId())

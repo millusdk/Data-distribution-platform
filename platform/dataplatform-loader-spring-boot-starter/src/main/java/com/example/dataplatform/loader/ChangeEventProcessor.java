@@ -69,18 +69,17 @@ public class ChangeEventProcessor {
             log.warn("Event {} is from system '{}' but this loader serves '{}'",
                     event.eventId(), event.sourceSystem(), properties.system());
         }
-        String index = properties.indexName();
         String documentId = event.entityId();
         Optional<?> fetched = loader.fetch(documentId);
         if (fetched.isEmpty()) {
-            store.delete(index, documentId);
+            store.delete(documentId);
             log.debug("Removed {} {}: it no longer exists (event {})",
                     event.entityType(), event.entityId(), event.eventId());
             return Outcome.REMOVED;
         }
         ObjectNode document = toJsonObject(documentId, fetched.get());
         validator.validate(documentId, document);
-        store.upsert(index, documentId, document);
+        store.upsert(documentId, document);
         log.debug("Stored {} {} (event {})",
                 event.entityType(), event.entityId(), event.eventId());
         return Outcome.STORED;

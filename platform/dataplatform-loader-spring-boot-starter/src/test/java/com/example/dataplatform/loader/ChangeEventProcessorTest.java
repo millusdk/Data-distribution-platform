@@ -34,7 +34,7 @@ class ChangeEventProcessorTest {
 
         processor.process(ChangeEvent.of("demo", "item", "1"));
 
-        verify(store).upsert("dp-demo-item", "1", json("{\"anything\":[1,2,3]}"));
+        verify(store).upsert("1", json("{\"anything\":[1,2,3]}"));
     }
 
     @Test
@@ -45,7 +45,7 @@ class ChangeEventProcessorTest {
 
         processor.process(ChangeEvent.of("demo", "item", "1"));
 
-        verify(store).upsert("dp-demo-item", "1", json("{\"id\":\"1\",\"name\":\"Mug\"}"));
+        verify(store).upsert("1", json("{\"id\":\"1\",\"name\":\"Mug\"}"));
     }
 
     @Test
@@ -79,15 +79,15 @@ class ChangeEventProcessorTest {
 
         validating.process(ChangeEvent.of("demo", "item", "9"));
 
-        verify(store).delete("dp-demo-item", "9");
+        verify(store).delete("9");
     }
 
     @Test
     void anEntityThatNoLongerExistsIsRemoved() {
         processor.process(ChangeEvent.of("demo", "item", "2"));
 
-        verify(store).delete("dp-demo-item", "2");
-        verify(store, never()).upsert(any(), any(), any());
+        verify(store).delete("2");
+        verify(store, never()).upsert(any(), any());
     }
 
     @Test
@@ -99,8 +99,8 @@ class ChangeEventProcessorTest {
         source.remove("crm-7");
         processor.process(ChangeEvent.of("demo", "item", "crm-7"));
 
-        verify(store).upsert("dp-demo-item", "crm-7", json("{\"id\":\"7\"}"));
-        verify(store).delete("dp-demo-item", "crm-7");
+        verify(store).upsert("crm-7", json("{\"id\":\"7\"}"));
+        verify(store).delete("crm-7");
     }
 
     @Test
@@ -108,18 +108,6 @@ class ChangeEventProcessorTest {
         assertThatExceptionOfType(UnprocessableEventException.class)
                 .isThrownBy(() -> processor.process(ChangeEvent.of("demo", "order", "1")));
         verifyNoInteractions(store);
-    }
-
-    @Test
-    void writesToConfiguredIndex() {
-        ChangeEventProcessor custom = processor(
-                TestProperties.loader("system", "demo", "entity-type", "item", "index", "items-v2"),
-                DocumentValidator.NONE);
-        source.put("5", json("{}"));
-
-        custom.process(ChangeEvent.of("demo", "item", "5"));
-
-        verify(store).upsert("items-v2", "5", json("{}"));
     }
 
     private ChangeEventProcessor processor(LoaderProperties properties, DocumentValidator validator) {

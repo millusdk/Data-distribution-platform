@@ -15,7 +15,7 @@ class DocumentMetadataStampTest {
 
     private static final Instant NOW = Instant.parse("2026-12-16T12:00:00Z");
 
-    private final ElasticsearchDocumentStore store = new ElasticsearchDocumentStore(null, JsonMapper.shared(),
+    private final ElasticsearchDocumentStore store = new ElasticsearchDocumentStore(null, "dp-test-item", JsonMapper.shared(),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test

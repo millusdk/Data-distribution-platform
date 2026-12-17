@@ -71,8 +71,9 @@ public class DataPlatformLoaderAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    DocumentStore dataPlatformDocumentStore(ElasticsearchClient client, JsonMapper jsonMapper) {
-        return new ElasticsearchDocumentStore(client, jsonMapper, Clock.systemUTC());
+    DocumentStore dataPlatformDocumentStore(ElasticsearchClient client, JsonMapper jsonMapper,
+            LoaderProperties properties) {
+        return new ElasticsearchDocumentStore(client, properties.indexName(), jsonMapper, Clock.systemUTC());
     }
 
     /**

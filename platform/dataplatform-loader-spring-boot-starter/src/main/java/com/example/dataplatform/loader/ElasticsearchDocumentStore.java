@@ -51,17 +51,20 @@ public class ElasticsearchDocumentStore implements DocumentStore {
             "action_request_validation_exception");
 
     private final ElasticsearchClient client;
+    private final String index;
     private final JsonMapper jsonMapper;
     private final Clock clock;
 
-    public ElasticsearchDocumentStore(ElasticsearchClient client, JsonMapper jsonMapper, Clock clock) {
+    /** @param index the index alias to write to */
+    public ElasticsearchDocumentStore(ElasticsearchClient client, String index, JsonMapper jsonMapper, Clock clock) {
         this.client = client;
+        this.index = index;
         this.jsonMapper = jsonMapper;
         this.clock = clock;
     }
 
     @Override
-    public void upsert(String index, String id, ObjectNode document) {
+    public void upsert(String id, ObjectNode document) {
         BinaryData body = BinaryData.of(jsonMapper.writeValueAsBytes(withMetadata(document)),
                 ContentType.APPLICATION_JSON);
         try {
@@ -86,7 +89,7 @@ public class ElasticsearchDocumentStore implements DocumentStore {
     }
 
     @Override
-    public void delete(String index, String id) {
+    public void delete(String id) {
         try {
             client.delete(d -> d.index(index).id(id));
         }

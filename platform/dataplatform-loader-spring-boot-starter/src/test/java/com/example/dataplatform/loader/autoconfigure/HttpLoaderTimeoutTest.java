@@ -57,7 +57,7 @@ class HttpLoaderTimeoutTest {
         LoaderProperties properties = TestProperties.loader("system", "demo", "entity-type", "thing",
                 "source-url", sourceUrl, "http.connect-timeout", "1s", "http.read-timeout", readTimeout.toMillis() + "ms",
                 "http.max-response-size", "1KB");
-        return DataPlatformLoaderAutoConfiguration.httpLoader(properties, RestClient.builder(),
+        return HttpSourceConfiguration.httpLoader(properties, RestClient.builder(),
                 ClientHttpRequestFactoryBuilder.detect(), HttpClientSettings.defaults(), null, JsonMapper.builder().build());
     }
 }

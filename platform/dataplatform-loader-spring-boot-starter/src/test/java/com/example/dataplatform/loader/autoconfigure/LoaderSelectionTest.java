@@ -31,7 +31,7 @@ class LoaderSelectionTest {
     @Test
     void theHttpLoaderServesASourceUrl() {
         LoaderProperties properties = properties("http://crm/{id}");
-        HttpJsonEntityLoader loader = DataPlatformLoaderAutoConfiguration.httpLoader(properties, RestClient.builder(),
+        HttpJsonEntityLoader loader = HttpSourceConfiguration.httpLoader(properties, RestClient.builder(),
                 ClientHttpRequestFactoryBuilder.detect(), HttpClientSettings.defaults(), null, jsonMapper);
 
         assertThat(configuration.changeEventProcessor(properties, loader, jsonMapper, mock(DocumentStore.class),
@@ -47,19 +47,9 @@ class LoaderSelectionTest {
     }
 
     @Test
-    void aCustomLoaderNextToASourceUrlIsAnError() {
-        EntityLoader<?> custom = id -> Optional.empty();
-
-        assertThatIllegalStateException()
-                .isThrownBy(() -> configuration.changeEventProcessor(properties("http://crm/{id}"), custom, jsonMapper,
-                        mock(DocumentStore.class), DocumentValidator.NONE))
-                .withMessageContaining("not both");
-    }
-
-    @Test
     void withoutSourceUrlOrCustomLoaderTheStartupNamesTheProperty() {
         assertThatIllegalStateException()
-                .isThrownBy(() -> configuration.dataPlatformHttpEntityLoader(properties(null), null, null, null, null,
+                .isThrownBy(() -> new HttpSourceConfiguration().dataPlatformHttpEntityLoader(properties(null), null, null, null, null,
                         jsonMapper))
                 .withMessageContaining("dataplatform.loader.source-url' must be set");
     }

@@ -3,6 +3,7 @@ package com.example.dataplatform.service.it;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.json.jackson.Jackson3JsonpMapper;
@@ -17,7 +18,9 @@ public final class Infrastructure {
     public static final ElasticsearchContainer ELASTICSEARCH =
             new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.6")
                     .withEnv("xpack.security.enabled", "false")
-                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
+                    // Elasticsearch can take over a minute to start on a busy machine
+                    .withStartupTimeout(Duration.ofMinutes(3));
 
     static {
         ELASTICSEARCH.start();

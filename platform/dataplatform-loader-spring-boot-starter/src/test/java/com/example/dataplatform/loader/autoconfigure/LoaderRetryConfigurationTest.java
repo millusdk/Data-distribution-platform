@@ -1,23 +1,17 @@
 package com.example.dataplatform.loader.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
-import static org.mockito.Mockito.mock;
 
 import java.time.Duration;
 import java.util.Map;
 
-import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.LoaderProperties;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.mock.env.MockEnvironment;
 
 class LoaderRetryConfigurationTest {
-
-    private final DataPlatformLoaderAutoConfiguration configuration = new DataPlatformLoaderAutoConfiguration();
 
     @Test
     void retryPropertiesBindWithDefaults() {
@@ -41,20 +35,6 @@ class LoaderRetryConfigurationTest {
 
         assertThat(properties.retry()).isEqualTo(
                 new LoaderProperties.Retry(3, Duration.ofSeconds(10), Duration.ofSeconds(20), Duration.ofSeconds(10)));
-    }
-
-    @Test
-    void springListenerRetryIsRefused() {
-        LoaderProperties properties = bind(Map.of(
-                "dataplatform.loader.system", "crm",
-                "dataplatform.loader.entity-type", "customer"));
-        MockEnvironment environment = new MockEnvironment()
-                .withProperty("spring.rabbitmq.listener.simple.retry.enabled", "true");
-
-        assertThatIllegalStateException()
-                .isThrownBy(() -> configuration.dataPlatformListenerConfigurer(properties,
-                        mock(ChangeEventMessageListener.class), environment))
-                .withMessageContaining("dataplatform.loader.retry");
     }
 
     private static LoaderProperties bind(Map<String, String> values) {

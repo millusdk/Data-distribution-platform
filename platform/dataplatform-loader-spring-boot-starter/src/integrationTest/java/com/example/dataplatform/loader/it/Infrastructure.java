@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
@@ -33,7 +34,9 @@ public final class Infrastructure {
     public static final ElasticsearchContainer ELASTICSEARCH =
             new ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.6")
                     .withEnv("xpack.security.enabled", "false")
-                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+                    .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
+                    // Elasticsearch can take over a minute to start on a busy machine
+                    .withStartupTimeout(Duration.ofMinutes(3));
 
     static {
         RABBIT.start();

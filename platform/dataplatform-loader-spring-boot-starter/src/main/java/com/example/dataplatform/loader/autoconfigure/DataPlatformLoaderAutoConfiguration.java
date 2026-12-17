@@ -3,7 +3,6 @@ package com.example.dataplatform.loader.autoconfigure;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
-import java.util.Locale;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import io.micrometer.observation.ObservationRegistry;
@@ -22,7 +21,6 @@ import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.JsonSchemaDocumentValidator;
 import com.example.dataplatform.loader.LoaderProperties;
 import com.example.dataplatform.loader.RefreshCandidates;
-import com.example.dataplatform.loader.SourceAuthentication;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;
@@ -40,13 +38,10 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.env.Environment;
-import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
-import org.springframework.boot.http.client.HttpClientSettings;
-import org.springframework.boot.ssl.SslBundles;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
-import org.springframework.web.client.RestClient;
 
 /**
  * Wires a loader application. A loader handles exactly one entity type of one internal
@@ -56,16 +51,8 @@ import org.springframework.web.client.RestClient;
 @AutoConfiguration
 @ConditionalOnClass({ RabbitTemplate.class, ElasticsearchClient.class })
 @EnableConfigurationProperties(LoaderProperties.class)
+@Import(HttpSourceConfiguration.class)
 public class DataPlatformLoaderAutoConfiguration {
-
-    /** Spring's in-process listener retry, which loaders don't use (see {@link LoaderProperties.Retry}). */
-    static final String LISTENER_RETRY_PROPERTY = "spring.rabbitmq.listener.simple.retry.enabled";
-
-    /**
-     * Spring AMQP's listener observation, which would continue the publisher's trace. Loaders
-     * start a new trace per event instead (see {@link ChangeEventMessageListener}).
-     */
-    static final String LISTENER_OBSERVATION_PROPERTY = "spring.rabbitmq.listener.simple.observation-enabled";
 
     private static final Logger log = LoggerFactory.getLogger(DataPlatformLoaderAutoConfiguration.class);
 
@@ -78,17 +65,14 @@ public class DataPlatformLoaderAutoConfiguration {
 
     /**
      * Processes events with the one {@link EntityLoader}: the application's own bean, or the
-     * {@link HttpJsonEntityLoader} for {@code dataplatform.loader.source-url}. With more than
-     * one loader bean, Spring stops the startup.
+     * {@link HttpJsonEntityLoader} for {@code dataplatform.loader.source-url} (see
+     * {@link HttpSourceConfiguration}). With more than one loader bean, Spring stops the startup;
+     * {@link LoaderSetupCheck} refuses a {@code source-url} next to a loader bean.
      */
     @Bean
     @ConditionalOnMissingBean
     ChangeEventProcessor changeEventProcessor(LoaderProperties properties, EntityLoader<?> loader,
             JsonMapper jsonMapper, DocumentStore store, DocumentValidator validator) {
-        if (properties.sourceUrl() != null && !(loader instanceof HttpJsonEntityLoader)) {
-            throw new IllegalStateException("Configure either 'dataplatform.loader.source-url' or an EntityLoader "
-                    + "bean, not both (found " + loader.getClass().getName() + ")");
-        }
         LoaderProperties.Retry retry = properties.retry();
         log.info("Loading {} of system '{}' from queue {} into index {} ({} retries, {} to {} apart)",
                 properties.entityType(), properties.system(), properties.queueName(), properties.indexName(),
@@ -121,79 +105,14 @@ public class DataPlatformLoaderAutoConfiguration {
     }
 
     /**
-     * The configuration-only loader, for {@code dataplatform.loader.source-url}, used when the
-     * application has no {@link EntityLoader} bean of its own.
-     */
-    @Bean
-    @ConditionalOnMissingBean(EntityLoader.class)
-    HttpJsonEntityLoader dataPlatformHttpEntityLoader(LoaderProperties properties,
-            ObjectProvider<RestClient.Builder> restClientBuilder,
-            ObjectProvider<ClientHttpRequestFactoryBuilder<?>> requestFactoryBuilder,
-            ObjectProvider<HttpClientSettings> httpClientSettings, ObjectProvider<SslBundles> sslBundles,
-            JsonMapper jsonMapper) {
-        if (properties.sourceUrl() == null) {
-            throw new IllegalStateException("Property 'dataplatform.loader.source-url' must be set (or provide an "
-                    + "EntityLoader bean) for entity type '" + properties.entityType() + "'");
-        }
-        return httpLoader(properties, restClientBuilder.getIfAvailable(RestClient::builder),
-                requestFactoryBuilder.getIfAvailable(ClientHttpRequestFactoryBuilder::detect),
-                httpClientSettings.getIfAvailable(HttpClientSettings::defaults), sslBundles.getIfAvailable(),
-                jsonMapper);
-    }
-
-    /**
-     * Builds the configuration-only loader. Its request factory starts from the application's
-     * HTTP client settings ({@code spring.http.clients.*}, e.g. an SSL bundle) with the loader's
-     * own timeouts, so a source that doesn't answer can't hold a consumer thread for minutes.
-     */
-    static HttpJsonEntityLoader httpLoader(LoaderProperties properties, RestClient.Builder builder,
-            ClientHttpRequestFactoryBuilder<?> requestFactoryBuilder, HttpClientSettings settings,
-            SslBundles sslBundles, JsonMapper jsonMapper) {
-        LoaderProperties.Http http = properties.http();
-        HttpClientSettings loaderSettings = settings.withTimeouts(http.connectTimeout(), http.readTimeout());
-        builder.requestFactory(requestFactoryBuilder.build(loaderSettings));
-        LoaderProperties.Auth auth = properties.auth();
-        switch (auth.type()) {
-            case NONE -> { }
-            case BASIC -> builder.requestInterceptor(SourceAuthentication.basic(auth.basic()));
-            case OAUTH2 -> {
-                if (sslBundles == null) {
-                    throw new IllegalStateException("dataplatform.loader.auth.type=oauth2 needs SSL bundles "
-                            + "(spring.ssl.bundle.*) for the client certificate");
-                }
-                // The client certificate is presented only to the token endpoint
-                HttpClientSettings tokenSettings = HttpClientSettings.ofSslBundle(
-                        sslBundles.getBundle(auth.oauth2().sslBundle()))
-                        .withTimeouts(http.connectTimeout(), http.readTimeout());
-                builder.requestInterceptor(SourceAuthentication.oauth2(auth.oauth2(),
-                        requestFactoryBuilder.build(tokenSettings)));
-            }
-        }
-        if (auth.type() != LoaderProperties.Auth.Type.NONE && properties.sourceUrl().startsWith("http://")) {
-            log.warn("Sending {} credentials to {} without TLS", auth.type().name().toLowerCase(Locale.ROOT),
-                    properties.sourceUrl());
-        }
-        log.info("Fetching from {} (authentication {}, connect timeout {}, read timeout {}, at most {})",
-                properties.sourceUrl(), auth.type().name().toLowerCase(Locale.ROOT), http.connectTimeout(),
-                http.readTimeout(), http.maxResponseSize());
-        return new HttpJsonEntityLoader(builder.build(), properties.sourceUrl(), jsonMapper,
-                (int) http.maxResponseSize().toBytes());
-    }
-
-    /**
      * Moves events that failed for good to their dead-letter queue, with the reason in
-     * headers, and logs a single line.
+     * headers, and logs a single line. Needs publisher confirms and returns on the connection,
+     * which {@link PublisherConfirmDefaults} turns on and {@link LoaderSetupCheck} checks.
      */
     @Bean
     @ConditionalOnMissingBean
     DeadLetterPublisher dataPlatformDeadLetterPublisher(ConnectionFactory connectionFactory,
             LoaderProperties properties) {
-        if (!connectionFactory.isPublisherConfirms() || !connectionFactory.isPublisherReturns()) {
-            throw new IllegalStateException("Loaders need correlated publisher confirms and publisher returns, to "
-                    + "know that RabbitMQ has each dead letter before they acknowledge the original. Remove "
-                    + "spring.rabbitmq.publisher-confirm-type and spring.rabbitmq.publisher-returns, or set them to "
-                    + "correlated and true.");
-        }
         RabbitTemplate template = new RabbitTemplate(connectionFactory);
         template.setMandatory(true);
         return new DeadLetterPublisher(template, properties.retry().deadLetterConfirmTimeout());
@@ -213,23 +132,15 @@ public class DataPlatformLoaderAutoConfiguration {
      * Registers the listener container consuming the loader's queue. Concurrency and prefetch
      * come from Spring Boot's {@code rabbitListenerContainerFactory}. The listener acknowledges
      * messages itself, so it can retry them through the broker (see
-     * {@link LoaderProperties.Retry}). Spring's in-process listener retry would retry on top of
-     * that, so it must stay disabled.
+     * {@link LoaderProperties.Retry}); {@link LoaderSetupCheck} refuses Spring's in-process listener
+     * retry, which would retry on top of that.
      * <p>
      * With {@code dataplatform.loader.sequential=true}, the container has exactly one consumer,
      * whatever the concurrency settings say.
      */
     @Bean
     RabbitListenerConfigurer dataPlatformListenerConfigurer(LoaderProperties properties,
-            ChangeEventMessageListener listener, Environment environment) {
-        if (environment.getProperty(LISTENER_RETRY_PROPERTY, Boolean.class, false)) {
-            throw new IllegalStateException("Remove '" + LISTENER_RETRY_PROPERTY + "': loaders retry failed events "
-                    + "through the broker, configured with 'dataplatform.loader.retry.*'");
-        }
-        if (environment.getProperty(LISTENER_OBSERVATION_PROPERTY, Boolean.class, false)) {
-            throw new IllegalStateException("Remove '" + LISTENER_OBSERVATION_PROPERTY + "': loaders start a new "
-                    + "trace for each event and do not continue the publisher's trace");
-        }
+            ChangeEventMessageListener listener) {
         return registrar -> {
             SimpleRabbitListenerEndpoint endpoint = new SimpleRabbitListenerEndpoint();
             endpoint.setId("dataplatform-" + properties.system() + "-" + properties.entityType());
@@ -273,6 +184,13 @@ public class DataPlatformLoaderAutoConfiguration {
             EntityRefresher refresher, LoaderProperties properties, ObjectProvider<ObservationRegistry> observations) {
         return new BackgroundRefresh(admin, candidates, refresher, properties, Clock.systemUTC(),
                 observations.getIfAvailable(() -> ObservationRegistry.NOOP));
+    }
+
+    /** Refuses a setup that would not work as the platform promises; see {@link LoaderSetupCheck}. */
+    @Bean
+    LoaderSetupCheck dataPlatformLoaderSetupCheck(LoaderProperties properties, Environment environment,
+            ConnectionFactory connectionFactory, EntityLoader<?> loader) {
+        return new LoaderSetupCheck(properties, environment, connectionFactory, loader);
     }
 
     /** Checks that the bootstrap created this loader's queues; stops the startup if not. */

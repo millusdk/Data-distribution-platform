@@ -19,7 +19,6 @@ import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistrar;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 
 /**
@@ -59,7 +58,7 @@ class SequentialListenerTest {
 
         RabbitListenerEndpointRegistrar registrar = mock(RabbitListenerEndpointRegistrar.class);
         new DataPlatformLoaderAutoConfiguration()
-                .dataPlatformListenerConfigurer(properties, mock(ChangeEventMessageListener.class), new MockEnvironment())
+                .dataPlatformListenerConfigurer(properties, mock(ChangeEventMessageListener.class))
                 .configureRabbitListeners(registrar);
         ArgumentCaptor<RabbitListenerEndpoint> endpoint = ArgumentCaptor.forClass(RabbitListenerEndpoint.class);
         verify(registrar).registerEndpoint(endpoint.capture());

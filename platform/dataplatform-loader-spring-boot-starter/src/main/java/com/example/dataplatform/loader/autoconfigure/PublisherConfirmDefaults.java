@@ -15,7 +15,7 @@ import org.springframework.core.env.MapPropertySource;
  * before the original message is acknowledged.
  * <p>
  * Added as the last property source, so any configuration wins over it; the
- * {@link DeadLetterPublisher} bean stops the startup if the configuration turns them off.
+ * {@link LoaderSetupCheck} stops the startup if the configuration turns them off.
  */
 public class PublisherConfirmDefaults implements EnvironmentPostProcessor {
 

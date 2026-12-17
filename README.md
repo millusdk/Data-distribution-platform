@@ -611,6 +611,8 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    ```
 
    At startup the starter adds to the schema:
+   - `type ProductPage`: the result of a search, `items: [Product!]!` and `pageInfo: PageInfo!`
+     (your schema defines `type Product`);
    - `input ProductFilter`: `and`, `or`, `not`, and one field per declared field, typed with the
      shared filter input of its type (`name: StringFilter`, `price: FloatFilter`, ...);
    - `enum ProductSortField`: the sortable fields in upper snake case (`updatedAt` →
@@ -621,21 +623,29 @@ service starter generates the GraphQL types for them. To add filtering to a serv
    Set `logging.level.com.example.dataplatform.service.autoconfigure=DEBUG` to log the
    generated types; the full schema is at `/graphql/schema` when
    `spring.graphql.schema.printer.enabled` is on.
-2. In the schema, use them as arguments:
-   `products(search: String, filter: ProductFilter, sort: [ProductSort!], ...)`. See
-   `examples/example-service/src/main/resources/graphql/product.graphqls`.
-3. In the controller, inject the same `QueryFields` and pass the raw `filter` and `sort`
-   arguments through `SearchArgumentParser`:
+2. Pass the same `QueryFields` to `DocumentRepositoryFactory.create`. The repository keeps them,
+   to check the index's mapping on startup and to parse each search's `filter` and `sort`.
+3. In the schema, declare the search field with the arguments it offers, by these names, and the
+   generated types:
+
+   ```graphql
+   products(search: String, filter: ProductFilter, sort: [ProductSort!], page: Int, size: Int,
+           snapshot: SnapshotInput, after: String, exactCount: Boolean): ProductPage!
+   ```
+
+   See `examples/example-service/src/main/resources/graphql/product.graphqls`.
+4. In the controller, bind the arguments to `SearchArguments` and hand them to the repository:
 
    ```java
    @QueryMapping
-   DocumentPage<Product> products(@Argument String search, @Argument Map<String, Object> filter,
-           @Argument List<Map<String, Object>> sort, @Argument Integer page, @Argument Integer size,
-           @Argument Snapshot snapshot, @Argument String after, @Argument Boolean exactCount) {
-       return products.search(new DocumentQuery(search, arguments.filter(productFields, filter),
-               arguments.sort(productFields, sort), page, size, snapshot, after, exactCount));
+   DocumentPage<Product> products(@Arguments SearchArguments arguments) {
+       return products.search(arguments);
    }
    ```
+
+   A field may leave arguments out (they are `null` then), and new platform arguments need no
+   change to the controller. For a search of your own, such as a fixed filter on top of the
+   client's, build a `DocumentQuery` with `DocumentQuery.builder()`.
 
    A service with several entity types declares one `QueryFields` bean per type; inject them by
    bean name (`QueryFields productFields`).

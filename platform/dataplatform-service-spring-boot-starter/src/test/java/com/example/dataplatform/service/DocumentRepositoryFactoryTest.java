@@ -10,6 +10,7 @@ import java.util.Map;
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch.indices.ElasticsearchIndicesClient;
 import com.example.dataplatform.service.query.QueryFields;
+import com.example.dataplatform.service.query.SearchArgumentParser;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.context.properties.bind.Binder;
@@ -34,7 +35,8 @@ class DocumentRepositoryFactoryTest {
                 .thenReturn(IndexVerifierTest.mapping(IndexVerifierTest.PRODUCT_MAPPING));
         IndexVerifier verifier = new IndexVerifier(client, properties);
         verifier.afterPropertiesSet();
-        factory = new DocumentRepositoryFactory(client, properties, verifier);
+        factory = new DocumentRepositoryFactory(client, properties, verifier,
+                new SearchArgumentParser(5, 50, 256, 2));
     }
 
     @Test

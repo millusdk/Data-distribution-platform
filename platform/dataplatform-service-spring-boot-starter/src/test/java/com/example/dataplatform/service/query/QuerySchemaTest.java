@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 
 import graphql.schema.GraphQLEnumType;
 import graphql.schema.GraphQLInputObjectType;
+import graphql.schema.GraphQLObjectType;
 import graphql.schema.GraphQLSchema;
 import graphql.schema.GraphQLTypeUtil;
 import graphql.schema.idl.RuntimeWiring;
@@ -31,8 +32,16 @@ class QuerySchemaTest {
             .build();
 
     @Test
-    void generatesTheFilterSortAndSortFieldTypes() {
+    void generatesThePageFilterSortAndSortFieldTypes() {
         assertThat(QuerySchema.of(PRODUCT)).isEqualTo("""
+                \"""One page of Product results.\"""
+                type ProductPage {
+                    \"""The results on this page, in order.\"""
+                    items: [Product!]!
+                    \"""Where this page is, and how to read the next one.\"""
+                    pageInfo: PageInfo!
+                }
+
                 \"""Conditions on Product results. All conditions in one ProductFilter must match; use `and`, `or` and `not` to combine them differently.\"""
                 input ProductFilter {
                     \"""All of the filters must match.\"""
@@ -73,10 +82,15 @@ class QuerySchemaTest {
     void buildsWithTheCommonSchema() throws IOException {
         GraphQLSchema schema = schema(QuerySchema.of(PRODUCT) + """
                 type Query {
-                    products(filter: ProductFilter, sort: [ProductSort!]): [String]
+                    products(filter: ProductFilter, sort: [ProductSort!]): ProductPage!
+                }
+                type Product {
+                    id: ID!
                 }
                 """);
 
+        assertThat(GraphQLTypeUtil.simplePrint(((GraphQLObjectType) schema.getType("ProductPage"))
+                .getFieldDefinition("items").getType())).isEqualTo("[Product!]!");
         GraphQLInputObjectType filter = (GraphQLInputObjectType) schema.getType("ProductFilter");
         assertThat(GraphQLTypeUtil.simplePrint(filter.getField("updatedAt").getType())).isEqualTo("DateTimeFilter");
         assertThat(GraphQLTypeUtil.simplePrint(filter.getField("or").getType())).isEqualTo("[ProductFilter!]");
@@ -101,7 +115,7 @@ class QuerySchemaTest {
 
         assertThat(sdl).contains("\"\"\"Say \\\"\"\"hi\\\"\"\" here\"\"\"");
         // and the result still parses
-        schema(sdl + "type Query { notes(filter: NoteFilter): [String] }");
+        schema(sdl + "type Query { notes(filter: NoteFilter): NotePage! } type Note { id: ID! }");
     }
 
     @Test

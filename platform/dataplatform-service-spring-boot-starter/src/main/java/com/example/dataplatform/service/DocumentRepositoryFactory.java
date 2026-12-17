@@ -5,6 +5,7 @@ import java.util.TreeSet;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.service.query.QueryFields;
+import com.example.dataplatform.service.query.SearchArgumentParser;
 
 /**
  * Creates {@link DocumentRepository} instances. Typical use in a service:
@@ -15,6 +16,9 @@ import com.example.dataplatform.service.query.QueryFields;
  *     return factory.create("dp-example-product", Product.class, productFields, "name", "description");
  * }
  * }</pre>
+ * The repository keeps the {@link QueryFields}, so a controller hands it the client's arguments
+ * as they are ({@link DocumentRepository#search(SearchArguments)}).
+ * <p>
  * The index must be one this service owns ({@code dataplatform.service.indexes}), which
  * {@link IndexVerifier} checked on startup; anything else fails the startup, so a misspelt index
  * name can't quietly return empty results. The fields the repository filters, sorts and searches
@@ -26,18 +30,20 @@ public class DocumentRepositoryFactory {
     private final ElasticsearchClient client;
     private final ServiceProperties properties;
     private final IndexVerifier verifier;
+    private final SearchArgumentParser arguments;
 
     public DocumentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties,
-            IndexVerifier verifier) {
+            IndexVerifier verifier, SearchArgumentParser arguments) {
         this.client = client;
         this.properties = properties;
         this.verifier = verifier;
+        this.arguments = arguments;
     }
 
     /**
-     * A repository whose search fields are checked against the index; for filtering and sorting,
-     * prefer {@link #create(String, Class, QueryFields, String...)}, which checks those fields
-     * too.
+     * A repository that clients can search by text but not filter or sort; its search fields are
+     * checked against the index. For filtering and sorting, use
+     * {@link #create(String, Class, QueryFields, String...)}.
      */
     public <T> DocumentRepository<T> create(String index, Class<T> documentType, String... searchFields) {
         return create(index, documentType, null, searchFields);
@@ -48,7 +54,7 @@ public class DocumentRepositoryFactory {
      *                     {@code dp-example-product}
      * @param documentType class the stored JSON is mapped to
      * @param fields       what clients filter and sort on in this index, checked against its
-     *                     mapping; {@code null} for none
+     *                     mapping; {@code null} for neither
      * @param searchFields fields used for full-text search (supports boosts, e.g. {@code name^3})
      */
     public <T> DocumentRepository<T> create(String index, Class<T> documentType, QueryFields fields,
@@ -59,6 +65,7 @@ public class DocumentRepositoryFactory {
                     + "are " + new TreeSet<>(properties.indexes()));
         }
         verifier.verifyFields(index, fields, List.of(searchFields));
-        return new DocumentRepository<>(client, properties, index, documentType, List.of(searchFields));
+        return new DocumentRepository<>(client, properties, index, documentType, fields, List.of(searchFields),
+                arguments);
     }
 }

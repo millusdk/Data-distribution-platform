@@ -2,6 +2,7 @@ package com.example.dataplatform.service.it;
 
 import com.example.dataplatform.service.DocumentRepository;
 import com.example.dataplatform.service.DocumentRepositoryFactory;
+import com.example.dataplatform.service.query.QueryFields;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -12,7 +13,18 @@ import org.springframework.context.annotation.Bean;
 public class ServiceTestApplication {
 
     @Bean
-    DocumentRepository<Item> items(DocumentRepositoryFactory factory, @Value("${it.alias}") String alias) {
-        return factory.create(alias, Item.class, "name");
+    QueryFields itemFields() {
+        return QueryFields.builder("Item")
+                .id("id", "id")
+                .string("name", "name.keyword", "name")
+                .number("price", "price")
+                .string("category", "category")
+                .build();
+    }
+
+    @Bean
+    DocumentRepository<Item> items(DocumentRepositoryFactory factory, QueryFields itemFields,
+            @Value("${it.alias}") String alias) {
+        return factory.create(alias, Item.class, itemFields, "name");
     }
 }

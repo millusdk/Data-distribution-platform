@@ -47,7 +47,7 @@ agree on it.
 | `platform/dataplatform-events` | plain Java library | `ChangeEvent` and the `Topology` naming conventions. The contract for publishers. |
 | `platform/dataplatform-opentelemetry` | Spring library | OpenTelemetry for loaders and services (both starters depend on it): OTLP export of metrics and traces, off until an endpoint is configured (`ExportDefaults`), and Elasticsearch client calls as spans (`ElasticsearchTracingAutoConfiguration`) |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, RabbitMQ topology and listener, retries and dead-lettering |
-| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
+| `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search straight from the client's `SearchArguments`), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |
 | `examples/example-internal-system` | app | Stand-in internal system: `GET /api/products/{id}` plus admin endpoints that simulate changes |
 | `examples/example-loader` | app | Loader for the `product` entity type. Configuration only (`entity-type` and `source-url`), no code. |
 | `examples/example-service` | app | GraphQL schema and controller for products |
@@ -214,7 +214,7 @@ agree on it.
   `ElasticsearchFilters` translates. That class is the only one that changes when Elasticsearch
   is upgraded or replaced. The schema lists exactly which fields can be filtered and sorted.
   Those fields are declared once, as `QueryFields` in Java with their storage paths, and the
-  service starter generates each type's filter input, sort input and sort enum from them,
+  service starter generates each type's page type, filter input, sort input and sort enum from them,
   so the schema and the query code can't drift apart. Checking a hand-written schema against
   them at startup was the alternative; generating was preferred so there is only one
   definition. The schema files keep the entity types and queries.

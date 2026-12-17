@@ -27,8 +27,6 @@ type Product {
     updatedAt: String
 }
 
-type ProductPage {
-    items: [Product!]!
-    pageInfo: PageInfo!
-}
+# ProductPage, ProductFilter, ProductSort and ProductSortField are generated from the
+# productFields bean (ExampleServiceApplication).
 

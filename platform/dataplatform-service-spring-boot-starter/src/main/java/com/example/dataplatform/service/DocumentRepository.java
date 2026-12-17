@@ -3,6 +3,7 @@ package com.example.dataplatform.service;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -22,6 +23,9 @@ import co.elastic.clients.elasticsearch.core.search.TotalHits;
 import co.elastic.clients.elasticsearch.core.search.TotalHitsRelation;
 import com.example.dataplatform.events.DocumentMetadata;
 import com.example.dataplatform.service.query.ElasticsearchFilters;
+import com.example.dataplatform.service.query.Filter;
+import com.example.dataplatform.service.query.QueryFields;
+import com.example.dataplatform.service.query.SearchArgumentParser;
 import com.example.dataplatform.service.query.Sort;
 
 /**
@@ -45,15 +49,23 @@ public class DocumentRepository<T> {
     private final ServiceProperties properties;
     private final String index;
     private final Class<T> documentType;
+    private final QueryFields fields;
     private final List<String> searchFields;
+    private final SearchArgumentParser arguments;
 
+    /**
+     * @param fields    what clients may filter and sort on; {@code null} if they may do neither
+     * @param arguments parses the client's {@code filter} and {@code sort} against {@code fields}
+     */
     DocumentRepository(ElasticsearchClient client, ServiceProperties properties, String index,
-            Class<T> documentType, List<String> searchFields) {
+            Class<T> documentType, QueryFields fields, List<String> searchFields, SearchArgumentParser arguments) {
         this.client = client;
         this.properties = properties;
         this.index = Objects.requireNonNull(index);
         this.documentType = Objects.requireNonNull(documentType);
+        this.fields = fields;
         this.searchFields = List.copyOf(searchFields);
+        this.arguments = Objects.requireNonNull(arguments);
     }
 
     public String index() {
@@ -83,7 +95,7 @@ public class DocumentRepository<T> {
             MgetResponse<T> response = client.mget(
                     m -> m.index(index).ids(List.copyOf(ids)).sourceExcludes(DocumentMetadata.FIELD),
                     documentType);
-            Map<String, T> result = new java.util.LinkedHashMap<>();
+            Map<String, T> result = new LinkedHashMap<>();
             response.docs().forEach(item -> {
                 if (item.isResult() && item.result().found() && item.result().source() != null) {
                     result.put(item.result().id(), item.result().source());
@@ -96,6 +108,40 @@ public class DocumentRepository<T> {
         }
     }
 
+    /**
+     * Searches with the arguments a client passed to a search field, see
+     * {@link SearchArguments}. The {@code filter} and {@code sort} are checked against the
+     * repository's {@link QueryFields}; anything invalid is an {@link InvalidQueryException}.
+     */
+    public DocumentPage<T> search(SearchArguments search) {
+        return search(new DocumentQuery(search.search(), filter(search.filter()), sort(search.sort()),
+                search.page(), search.size(), search.snapshot(), search.after(), search.exactCount()));
+    }
+
+    private Filter filter(Map<String, Object> input) {
+        if (input == null || input.isEmpty()) {
+            return null;
+        }
+        if (fields == null) {
+            throw new InvalidQueryException("This search can't be filtered");
+        }
+        return arguments.filter(fields, input);
+    }
+
+    private List<Sort> sort(List<Map<String, Object>> input) {
+        if (input == null || input.isEmpty()) {
+            return List.of();
+        }
+        if (fields == null) {
+            throw new InvalidQueryException("This search can't be sorted");
+        }
+        return arguments.sort(fields, input);
+    }
+
+    /**
+     * Searches with a query the service built itself, e.g. with a filter of its own on top of
+     * the client's. For a client's search, use {@link #search(SearchArguments)}.
+     */
     public DocumentPage<T> search(DocumentQuery query) {
         int size = query.size() != null ? query.size() : properties.defaultPageSize();
         if (query.after() != null && query.page() != null) {

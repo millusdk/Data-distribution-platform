@@ -28,7 +28,8 @@ import java.util.regex.Pattern;
  * }</pre>
  *
  * Declared as a bean with a type name, the service starter generates the GraphQL types for
- * it ({@link QuerySchema}): the filter input {@code ProductFilter} (a field
+ * it ({@link QuerySchema}): the result type {@code ProductPage}, the filter input
+ * {@code ProductFilter} (a field
  * {@code updatedAt} appears as {@code updatedAt: DateTimeFilter}), the sort enum
  * {@code ProductSortField} (with {@code UPDATED_AT}) and the sort input {@code ProductSort}.
  * The schema files only refer to them, so the schema and the fields can't drift apart.
@@ -119,7 +120,7 @@ public final class QueryFields {
 
     /**
      * Fields of the GraphQL type {@code typeName}, e.g. {@code Product}; the service starter
-     * generates {@code <typeName>Filter}, {@code <typeName>Sort} and
+     * generates {@code <typeName>Page}, {@code <typeName>Filter}, {@code <typeName>Sort} and
      * {@code <typeName>SortField} for them when they are a bean.
      */
     public static Builder builder(String typeName) {

@@ -46,8 +46,8 @@ public class DataPlatformServiceAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     DocumentRepositoryFactory documentRepositoryFactory(ElasticsearchClient client, ServiceProperties properties,
-            IndexVerifier indexVerifier) {
-        return new DocumentRepositoryFactory(client, properties, indexVerifier);
+            IndexVerifier indexVerifier, SearchArgumentParser searchArgumentParser) {
+        return new DocumentRepositoryFactory(client, properties, indexVerifier, searchArgumentParser);
     }
 
     @Bean
@@ -69,7 +69,7 @@ public class DataPlatformServiceAutoConfiguration {
     }
 
     /**
-     * Adds the filter input, sort input and sort enum of every {@link QueryFields} bean with a
+     * Adds the page type, filter input, sort input and sort enum of every {@link QueryFields} bean with a
      * type name to the schema (see {@link QuerySchema}), so they always match the fields.
      */
     @Bean

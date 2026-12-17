@@ -6,6 +6,8 @@ import java.util.List;
  * Writes the GraphQL types for querying one entity type, from its {@link QueryFields}. For
  * {@code QueryFields.builder("Product")}:
  * <ul>
+ * <li>{@code type ProductPage}: the result of a search, {@code items: [Product!]!} and a
+ * {@code pageInfo}; the service's schema defines {@code type Product};</li>
  * <li>{@code input ProductFilter}: {@code and}, {@code or}, {@code not}, and one field per
  * query field, of its type's filter input ({@code name: StringFilter});</li>
  * <li>{@code enum ProductSortField}: one value per sortable field ({@code UPDATED_AT});</li>
@@ -17,6 +19,10 @@ import java.util.List;
 public final class QuerySchema {
 
     private QuerySchema() {
+    }
+
+    public static String pageType(String typeName) {
+        return typeName + "Page";
     }
 
     public static String filterInput(String typeName) {
@@ -37,6 +43,12 @@ public final class QuerySchema {
                 () -> new IllegalArgumentException("Query fields without a type name have no generated schema"));
         String filter = filterInput(type);
         StringBuilder sdl = new StringBuilder();
+
+        description(sdl, "", "One page of " + type + " results.");
+        sdl.append("type ").append(pageType(type)).append(" {\n");
+        field(sdl, "The results on this page, in order.", "items", "[" + type + "!]!");
+        field(sdl, "Where this page is, and how to read the next one.", "pageInfo", "PageInfo!");
+        sdl.append("}\n\n");
 
         description(sdl, "", "Conditions on " + type + " results. All conditions in one " + filter
                 + " must match; use `and`, `or` and `not` to combine them differently.");

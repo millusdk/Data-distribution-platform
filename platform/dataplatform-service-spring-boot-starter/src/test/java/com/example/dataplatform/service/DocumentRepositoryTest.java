@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
@@ -28,6 +29,8 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.TotalHitsRelation;
 import co.elastic.clients.util.ObjectBuilder;
+import com.example.dataplatform.service.query.QueryFields;
+import com.example.dataplatform.service.query.SearchArgumentParser;
 import com.example.dataplatform.service.query.Sort;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -37,13 +40,17 @@ class DocumentRepositoryTest {
     record Doc(String id) {
     }
 
+    private static final QueryFields FIELDS = QueryFields.builder("Doc").id("id", "id").number("price", "price")
+            .build();
+    private static final SearchArgumentParser ARGUMENTS = new SearchArgumentParser(5, 50, 256, 2);
+
     private final ElasticsearchClient client = mock(ElasticsearchClient.class);
     private final DocumentRepository<Doc> repository = new DocumentRepository<>(client, ServiceProperties.defaults(),
-            "dp-demo-doc", Doc.class, List.of("name"));
+            "dp-demo-doc", Doc.class, FIELDS, List.of("name"), ARGUMENTS);
 
     @Test
     void searchesWithTheConfiguredTimeout() throws Exception {
-        assertThat(searched(DocumentQuery.text("lamp", null, null)).timeout()).isEqualTo("5000ms");
+        assertThat(searched(text("lamp")).timeout()).isEqualTo("5000ms");
     }
 
     @Test
@@ -51,44 +58,90 @@ class DocumentRepositoryTest {
         when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(true, null));
 
         assertThatExceptionOfType(SearchTimeoutException.class)
-                .isThrownBy(() -> repository.search(DocumentQuery.text("lamp", null, null)))
+                .isThrownBy(() -> repository.search(text("lamp")))
                 .withMessageContaining("dp-demo-doc");
     }
 
     @Test
     void searchTextHasAMaximumLength() {
         assertThatIllegalArgumentException()
-                .isThrownBy(() -> repository.search(DocumentQuery.text("x".repeat(257), null, null)))
+                .isThrownBy(() -> repository.search(text("x".repeat(257))))
                 .withMessageContaining("at most 256 characters");
         verifyNoInteractions(client);
     }
 
     @Test
     void searchWithoutTextOrSortIsOrderedByTheTieBreaker() throws Exception {
-        assertThat(sorts(searched(new DocumentQuery(null, null, null, null, null)))).containsExactly("id:Asc");
+        assertThat(sorts(searched(DocumentQuery.builder().build()))).containsExactly("id:Asc");
     }
 
     @Test
     void textSearchWithoutSortIsOrderedByRelevanceThenTheTieBreaker() throws Exception {
-        assertThat(sorts(searched(DocumentQuery.text("lamp", null, null)))).containsExactly("_score:Desc", "id:Asc");
+        assertThat(sorts(searched(text("lamp")))).containsExactly("_score:Desc", "id:Asc");
     }
 
     @Test
     void tieBreakerFollowsTheClientsSort() throws Exception {
-        assertThat(sorts(searched(new DocumentQuery("lamp", null, List.of(new Sort("price", false)), null, null))))
+        assertThat(sorts(searched(DocumentQuery.builder().text("lamp").sort(new Sort("price", false)).build())))
                 .containsExactly("price:Desc", "id:Asc");
     }
 
     @Test
     void tieBreakerIsNotAddedTwice() throws Exception {
-        assertThat(sorts(searched(new DocumentQuery(null, null,
-                List.of(new Sort("price", true), new Sort("id", false)), null, null))))
+        assertThat(sorts(searched(DocumentQuery.builder().sort(new Sort("price", true), new Sort("id", false)).build())))
                 .containsExactly("price:Asc", "id:Desc");
     }
 
     @Test
+    void clientArgumentsAreParsedWithTheRepositorysFields() throws Exception {
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(false, null));
+
+        repository.search(new SearchArguments("lamp", Map.of("price", Map.of("gt", 15)),
+                List.of(Map.of("field", "PRICE", "direction", "DESC")), 2, 10, null, null, true));
+
+        SearchRequest request = captureSearch();
+        assertThat(sorts(request)).containsExactly("price:Desc", "id:Asc");
+        assertThat(request.query().bool().filter()).singleElement()
+                .satisfies(filter -> assertThat(filter.range().number().gt()).isEqualTo(15.0));
+        assertThat(request.from()).isEqualTo(20);
+        assertThat(request.trackTotalHits().enabled()).isTrue();
+    }
+
+    @Test
+    void clientArgumentsOutsideTheFieldsAreABadRequest() {
+        assertThatExceptionOfType(InvalidQueryException.class)
+                .isThrownBy(() -> repository.search(new SearchArguments(null, Map.of("weight", Map.of("gt", 1)),
+                        null, null, null, null, null, null)))
+                .withMessageContaining("weight");
+        assertThatExceptionOfType(InvalidQueryException.class)
+                .isThrownBy(() -> repository.search(new SearchArguments(null, null,
+                        List.of(Map.of("field", "WEIGHT")), null, null, null, null, null)))
+                .withMessageContaining("WEIGHT");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void aRepositoryWithoutFieldsCanOnlyBeSearchedByText() throws Exception {
+        DocumentRepository<Doc> textOnly = new DocumentRepository<>(client, ServiceProperties.defaults(),
+                "dp-demo-doc", Doc.class, null, List.of("name"), ARGUMENTS);
+
+        assertThatExceptionOfType(InvalidQueryException.class)
+                .isThrownBy(() -> textOnly.search(new SearchArguments(null, Map.of("id", Map.of("eq", "1")),
+                        null, null, null, null, null, null)))
+                .withMessage("This search can't be filtered");
+        assertThatExceptionOfType(InvalidQueryException.class)
+                .isThrownBy(() -> textOnly.search(new SearchArguments(null, null, List.of(Map.of("field", "ID")),
+                        null, null, null, null, null)))
+                .withMessage("This search can't be sorted");
+
+        when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(false, null));
+        textOnly.search(new SearchArguments("lamp", Map.of(), List.of(), null, null, null, null, null));
+        assertThat(sorts(captureSearch())).containsExactly("_score:Desc", "id:Asc");
+    }
+
+    @Test
     void searchWithoutSnapshotNamesTheIndex() throws Exception {
-        SearchRequest request = searched(DocumentQuery.text("lamp", null, null));
+        SearchRequest request = searched(text("lamp"));
 
         assertThat(request.index()).containsExactly("dp-demo-doc");
         assertThat(request.pit()).isNull();
@@ -183,7 +236,7 @@ class DocumentRepositoryTest {
         when(client.mget(any(Function.class), eq(Doc.class))).thenThrow(missing);
 
         assertThatExceptionOfType(ElasticsearchException.class)
-                .isThrownBy(() -> repository.search(DocumentQuery.text("lamp", null, null)));
+                .isThrownBy(() -> repository.search(text("lamp")));
         assertThatExceptionOfType(ElasticsearchException.class).isThrownBy(() -> repository.findById("1"));
         assertThatExceptionOfType(ElasticsearchException.class)
                 .isThrownBy(() -> repository.findAllById(List.of("1", "2")));
@@ -191,7 +244,7 @@ class DocumentRepositoryTest {
 
     @Test
     void countsUpToTheLimitByDefault() throws Exception {
-        assertThat(searched(DocumentQuery.text("lamp", null, null)).trackTotalHits().count()).isEqualTo(10_000);
+        assertThat(searched(text("lamp")).trackTotalHits().count()).isEqualTo(10_000);
     }
 
     @Test
@@ -203,7 +256,7 @@ class DocumentRepositoryTest {
     void aCountAtTheLimitIsNotExact() throws Exception {
         when(client.search(anyRequest(), eq(Doc.class))).thenReturn(response(List.of(), 10_000, TotalHitsRelation.Gte));
 
-        PageInfo info = repository.search(DocumentQuery.text("lamp", null, null)).pageInfo();
+        PageInfo info = repository.search(text("lamp")).pageInfo();
 
         assertThat(info.totalElements()).isEqualTo(10_000);
         assertThat(info.totalElementsExact()).isFalse();
@@ -279,8 +332,12 @@ class DocumentRepositoryTest {
         return values.stream().map(v -> v._kind() + ":" + v._get()).toList();
     }
 
+    private static DocumentQuery text(String text) {
+        return DocumentQuery.builder().text(text).build();
+    }
+
     private static DocumentQuery paged(Integer page, int size, String after, Boolean exactCount) {
-        return new DocumentQuery(null, null, null, page, size, null, after, exactCount);
+        return DocumentQuery.builder().page(page).size(size).after(after).exactCount(exactCount).build();
     }
 
     private static List<Hit<Doc>> hits(String... ids) {
@@ -296,7 +353,7 @@ class DocumentRepositoryTest {
     }
 
     private static DocumentQuery query(Snapshot snapshot) {
-        return new DocumentQuery(null, null, null, 1, 10, snapshot);
+        return DocumentQuery.builder().page(1).size(10).snapshot(snapshot).build();
     }
 
     private SearchRequest searched(DocumentQuery query) throws Exception {

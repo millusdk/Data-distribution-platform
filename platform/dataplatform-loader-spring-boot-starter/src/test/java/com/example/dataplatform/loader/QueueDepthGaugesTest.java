@@ -25,7 +25,7 @@ class QueueDepthGaugesTest {
             "dataplatform.loader.system", "crm",
             "dataplatform.loader.entity-type", "customer")))
             .bind("dataplatform.loader", LoaderProperties.class).get();
-    private final QueueDepthGauges gauges = new QueueDepthGauges(rabbit, properties, Duration.ofSeconds(30));
+    private final QueueDepthGauges gauges = new QueueDepthGauges(rabbit, properties);
     private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     QueueDepthGaugesTest() {

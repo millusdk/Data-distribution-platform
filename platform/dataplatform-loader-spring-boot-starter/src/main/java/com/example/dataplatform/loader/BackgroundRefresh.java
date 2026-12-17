@@ -1,12 +1,10 @@
 package com.example.dataplatform.loader;
 
+import java.time.Duration;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
@@ -37,7 +35,6 @@ public class BackgroundRefresh implements SmartLifecycle {
      */
     public static final String OBSERVATION = "dataplatform.loader.refresh";
 
-
     private final RabbitOperations rabbit;
     private final RefreshCandidates candidates;
     private final EntityRefresher refresher;
@@ -45,7 +42,7 @@ public class BackgroundRefresh implements SmartLifecycle {
     private final Clock clock;
     private final ObservationRegistry observations;
 
-    private ScheduledExecutorService scheduler;
+    private final PeriodicTask schedule = new PeriodicTask("dp-background-refresh", this::run);
 
     /** @param observations where each run's observation ({@value #OBSERVATION}) is reported */
     public BackgroundRefresh(RabbitOperations rabbit, RefreshCandidates candidates, EntityRefresher refresher,
@@ -63,11 +60,11 @@ public class BackgroundRefresh implements SmartLifecycle {
         Observation observation = Observation.createNotStarted(OBSERVATION, observations)
                 .parentObservation(null)
                 .contextualName("refresh " + properties.entityType())
-                .lowCardinalityKeyValue("dp.system", properties.system())
-                .lowCardinalityKeyValue("dp.entity_type", properties.entityType())
+                .lowCardinalityKeyValue(LoaderTags.SYSTEM, properties.system())
+                .lowCardinalityKeyValue(LoaderTags.ENTITY_TYPE, properties.entityType())
                 .start();
         try (Observation.Scope scope = observation.openScope()) {
-            observation.lowCardinalityKeyValue("dp.outcome", runOnce(observation));
+            observation.lowCardinalityKeyValue(LoaderTags.OUTCOME, runOnce(observation));
         }
         finally {
             observation.stop();
@@ -90,7 +87,7 @@ public class BackgroundRefresh implements SmartLifecycle {
                 return "nothing_due";
             }
             refresher.refresh(ids, ORIGIN);
-            observation.highCardinalityKeyValue("dp.queued", Integer.toString(ids.size()));
+            observation.highCardinalityKeyValue(LoaderTags.QUEUED, Integer.toString(ids.size()));
             log.info("Background refresh: queued {} {}(s) last refreshed before {}", ids.size(),
                     properties.entityType(), refreshedBefore);
             return "queued";
@@ -104,30 +101,22 @@ public class BackgroundRefresh implements SmartLifecycle {
     }
 
     @Override
-    public synchronized void start() {
-        long interval = properties.refresh().interval().toMillis();
-        scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "dp-background-refresh");
-            thread.setDaemon(true);
-            return thread;
-        });
-        long firstDelay = interval + ThreadLocalRandom.current().nextLong(interval);
-        scheduler.scheduleWithFixedDelay(this::run, firstDelay, interval, TimeUnit.MILLISECONDS);
+    public void start() {
+        Duration interval = properties.refresh().interval();
+        // The first run waits one to two intervals, so replicas started together spread out
+        schedule.start(interval.plusMillis(ThreadLocalRandom.current().nextLong(interval.toMillis())), interval);
         log.info("Background refresh of {} every {}: up to {} document(s) not refreshed for {}",
                 properties.entityType(), properties.refresh().interval(), properties.refresh().batchSize(),
                 properties.refresh().minAge());
     }
 
     @Override
-    public synchronized void stop() {
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-            scheduler = null;
-        }
+    public void stop() {
+        schedule.stop();
     }
 
     @Override
-    public synchronized boolean isRunning() {
-        return scheduler != null;
+    public boolean isRunning() {
+        return schedule.isRunning();
     }
 }

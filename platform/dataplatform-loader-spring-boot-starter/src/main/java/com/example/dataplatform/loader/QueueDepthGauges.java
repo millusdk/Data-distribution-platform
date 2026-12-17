@@ -1,8 +1,5 @@
 package com.example.dataplatform.loader;
 
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -19,7 +16,7 @@ import org.springframework.context.SmartLifecycle;
 /**
  * Gauges of the messages waiting in the loader's queue ({@value #QUEUE_DEPTH}) and dead-letter
  * queue ({@value #DEAD_LETTER_DEPTH}), e.g. to alert when dead letters appear or the loader
- * falls behind. The broker is asked every {@code interval} on a thread of its own, so reading
+ * falls behind. The broker is asked every 30 seconds on a thread of its own, so reading
  * the gauges never blocks; a failed check leaves the last values.
  * <p>
  * Messages a consumer has received but not yet acknowledged are not counted.
@@ -29,20 +26,19 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
     public static final String QUEUE_DEPTH = "dataplatform.loader.queue.messages";
     public static final String DEAD_LETTER_DEPTH = "dataplatform.loader.dlq.messages";
 
+    private static final Duration INTERVAL = Duration.ofSeconds(30);
+
     private static final Logger log = LoggerFactory.getLogger(QueueDepthGauges.class);
 
     private final RabbitOperations rabbit;
     private final LoaderProperties properties;
-    private final long intervalMillis;
     private final AtomicLong queueDepth = new AtomicLong(-1);
     private final AtomicLong deadLetterDepth = new AtomicLong(-1);
+    private final PeriodicTask schedule = new PeriodicTask("dp-queue-depth", this::update);
 
-    private ScheduledExecutorService scheduler;
-
-    public QueueDepthGauges(RabbitOperations rabbit, LoaderProperties properties, Duration interval) {
+    public QueueDepthGauges(RabbitOperations rabbit, LoaderProperties properties) {
         this.rabbit = rabbit;
         this.properties = properties;
-        this.intervalMillis = interval.toMillis();
     }
 
     @Override
@@ -56,8 +52,8 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
         Gauge.builder(name, value, v -> v.get() < 0 ? Double.NaN : v.get())
                 .description(description)
                 .baseUnit("messages")
-                .tag("dp.system", properties.system())
-                .tag("dp.entity_type", properties.entityType())
+                .tag(LoaderTags.SYSTEM, properties.system())
+                .tag(LoaderTags.ENTITY_TYPE, properties.entityType())
                 .register(registry);
     }
 
@@ -85,25 +81,17 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
     }
 
     @Override
-    public synchronized void start() {
-        scheduler = Executors.newSingleThreadScheduledExecutor(task -> {
-            Thread thread = new Thread(task, "dp-queue-depth");
-            thread.setDaemon(true);
-            return thread;
-        });
-        scheduler.scheduleWithFixedDelay(this::update, 0, intervalMillis, TimeUnit.MILLISECONDS);
+    public void start() {
+        schedule.start(Duration.ZERO, INTERVAL);
     }
 
     @Override
-    public synchronized void stop() {
-        if (scheduler != null) {
-            scheduler.shutdownNow();
-            scheduler = null;
-        }
+    public void stop() {
+        schedule.stop();
     }
 
     @Override
-    public synchronized boolean isRunning() {
-        return scheduler != null;
+    public boolean isRunning() {
+        return schedule.isRunning();
     }
 }

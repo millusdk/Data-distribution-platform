@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * }
  * }</pre>
  *
- * Declared as a bean with a type name, the service starter generates the GraphQL types for
+ * Declared as a bean, the service starter generates the GraphQL types for
  * it ({@link QuerySchema}): the result type {@code ProductPage}, the filter input
  * {@code ProductFilter} (a field
  * {@code updatedAt} appears as {@code updatedAt: DateTimeFilter}), the sort enum
@@ -107,14 +107,6 @@ public final class QueryFields {
     }
 
     /**
-     * Fields whose GraphQL types are written by hand. Prefer {@link #builder(String)}, which
-     * generates them.
-     */
-    public static Builder builder() {
-        return new Builder(null);
-    }
-
-    /**
      * Fields of the GraphQL type {@code typeName}, e.g. {@code Product}; the service starter
      * generates {@code <typeName>Page}, {@code <typeName>Filter}, {@code <typeName>Sort} and
      * {@code <typeName>SortField} for them when they are a bean.
@@ -127,9 +119,9 @@ public final class QueryFields {
         return new Builder(typeName);
     }
 
-    /** The GraphQL type these fields belong to, or empty when its query types are written by hand. */
-    public Optional<String> typeName() {
-        return Optional.ofNullable(typeName);
+    /** The GraphQL type these fields belong to, e.g. {@code Product}. */
+    public String typeName() {
+        return typeName;
     }
 
     /** All fields, in the order they were declared. */

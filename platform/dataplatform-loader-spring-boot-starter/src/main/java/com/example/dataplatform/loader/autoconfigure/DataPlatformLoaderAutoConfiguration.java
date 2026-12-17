@@ -3,7 +3,6 @@ package com.example.dataplatform.loader.autoconfigure;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Locale;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
@@ -264,10 +263,10 @@ public class DataPlatformLoaderAutoConfiguration {
         return new ElasticsearchRefreshCandidates(client, properties.indexName());
     }
 
-    /** Gauges of the messages in the loader's queue and dead-letter queue, checked every 30 seconds. */
+    /** Gauges of the messages in the loader's queue and dead-letter queue. */
     @Bean
     QueueDepthGauges dataPlatformQueueDepthGauges(RabbitTemplate rabbitTemplate, LoaderProperties properties) {
-        return new QueueDepthGauges(rabbitTemplate, properties, Duration.ofSeconds(30));
+        return new QueueDepthGauges(rabbitTemplate, properties);
     }
 
     /** Refreshes the oldest documents while the queue is empty, see {@link LoaderProperties.Refresh}. */

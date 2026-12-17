@@ -15,12 +15,10 @@ import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.listener.ListenerExecutionFailedException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 class DeadLetterPublisherTest {
@@ -89,9 +87,8 @@ class DeadLetterPublisherTest {
     }
 
     @Test
-    void describesRootFailureBehindContainerWrappers() {
-        var cause = new ListenerExecutionFailedException("Listener threw exception",
-                new AmqpRejectAndDontRequeueException(new IllegalStateException("source down\n at [details]")));
+    void describesTheFailureOnOneLine() {
+        var cause = new IllegalStateException("source down\n at [details]");
 
         assertThat(DeadLetterPublisher.describe(cause)).isEqualTo("IllegalStateException: source down");
     }

@@ -38,7 +38,12 @@ public final class Topology {
     }
 
     public static String deadLetterQueue(String system, String entityType) {
-        return queue(system, entityType) + ".dlq";
+        return deadLetterQueue(queue(system, entityType));
+    }
+
+    /** The dead-letter queue of {@code queue}, e.g. {@code dp.crm.customer.dlq}. */
+    public static String deadLetterQueue(String queue) {
+        return queue + ".dlq";
     }
 
     /** Default Elasticsearch index (alias) name for an entity type. */

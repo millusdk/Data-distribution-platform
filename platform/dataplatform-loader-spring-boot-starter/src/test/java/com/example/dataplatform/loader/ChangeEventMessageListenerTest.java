@@ -112,6 +112,19 @@ class ChangeEventMessageListenerTest {
     }
 
     @Test
+    void anUnprocessableEventWrappedByACustomLoaderIsDeadLetteredAtOnce() throws Exception {
+        var failure = new IllegalStateException("fetch failed",
+                new UnprocessableEventException("the source returned no product"));
+        doThrow(failure).when(processor).process(any());
+        Message message = event(null);
+
+        listener.onMessage(message, channel);
+
+        verify(deadLetters).publish(same(message), same(failure), eq(1L));
+        verify(channel).basicAck(TAG, false);
+    }
+
+    @Test
     void malformedEventIsDeadLetteredAtOnce() throws Exception {
         Message message = message("{\"entityType\":\"item\"}", null); // no entityId
 

@@ -122,7 +122,6 @@ class QuerySchemaTest {
     void typeNamesMustBeGraphQlTypeNames() {
         assertThatIllegalArgumentException().isThrownBy(() -> QueryFields.builder("product"));
         assertThatIllegalArgumentException().isThrownBy(() -> QueryFields.builder("Pro-duct"));
-        assertThatIllegalArgumentException().isThrownBy(() -> QuerySchema.of(QueryFields.builder().id("id", "id").build()));
     }
 
     @Test

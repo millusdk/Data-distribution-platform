@@ -37,10 +37,9 @@ public final class QuerySchema {
         return typeName + "SortField";
     }
 
-    /** The schema definitions (SDL) for {@code fields}, which must have a type name. */
+    /** The schema definitions (SDL) for {@code fields}. */
     public static String of(QueryFields fields) {
-        String type = fields.typeName().orElseThrow(
-                () -> new IllegalArgumentException("Query fields without a type name have no generated schema"));
+        String type = fields.typeName();
         String filter = filterInput(type);
         StringBuilder sdl = new StringBuilder();
 

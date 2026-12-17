@@ -15,7 +15,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
-import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
@@ -30,7 +29,7 @@ import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
  * The listener runs with manual acknowledgement and decides the outcome itself:
  * <ul>
  * <li>processed: the message is acknowledged;</li>
- * <li>unprocessable ({@link AmqpRejectAndDontRequeueException}, e.g. malformed): it is moved
+ * <li>unprocessable ({@link UnprocessableEventException}, e.g. malformed): it is moved
  * to the dead-letter queue at once;</li>
  * <li>any other failure: it is rejected with {@code basic.reject} and requeue. The quorum
  * queue's delayed retry (RabbitMQ 4.3) holds it for a growing delay before it is delivered
@@ -73,12 +72,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
      * span of the event's trace.
      */
     public static final String OBSERVATION = "dataplatform.loader.event";
-    static final String KEY_SYSTEM = "dp.system";
-    static final String KEY_ENTITY_TYPE = "dp.entity_type";
-    static final String KEY_OUTCOME = "dp.outcome";
     static final String KEY_MESSAGE_ID = "messaging.message.id";
-    static final String KEY_EVENT_ID = "dp.event_id";
-    static final String KEY_ENTITY_ID = "dp.entity_id";
     static final String OUTCOME_RETRIED = "retried";
     static final String OUTCOME_DEAD_LETTERED = "dead_lettered";
     /** Dead-lettering failed; the message was left to the queue's own dead-lettering. */
@@ -118,16 +112,16 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
         Observation observation = Observation.createNotStarted(OBSERVATION, observations)
                 .parentObservation(null)
                 .contextualName("process " + entityType)
-                .lowCardinalityKeyValue(KEY_SYSTEM, system)
-                .lowCardinalityKeyValue(KEY_ENTITY_TYPE, entityType)
-                .lowCardinalityKeyValue(KEY_OUTCOME, OUTCOME_FAILED);
+                .lowCardinalityKeyValue(LoaderTags.SYSTEM, system)
+                .lowCardinalityKeyValue(LoaderTags.ENTITY_TYPE, entityType)
+                .lowCardinalityKeyValue(LoaderTags.OUTCOME, OUTCOME_FAILED);
         if (messageId != null) {
             observation.highCardinalityKeyValue(KEY_MESSAGE_ID, messageId);
         }
         observation.start();
         putContext(MDC_MESSAGE_ID, messageId);
         try (Observation.Scope scope = observation.openScope()) {
-            observation.lowCardinalityKeyValue(KEY_OUTCOME, handle(message, channel, observation));
+            observation.lowCardinalityKeyValue(LoaderTags.OUTCOME, handle(message, channel, observation));
         }
         catch (IOException | RuntimeException ex) {
             observation.error(ex);
@@ -149,8 +143,8 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
             putContext(MDC_EVENT_ID, event.eventId());
             putContext(MDC_ENTITY_TYPE, event.entityType());
             putContext(MDC_ENTITY_ID, event.entityId());
-            observation.highCardinalityKeyValue(KEY_EVENT_ID, event.eventId());
-            observation.highCardinalityKeyValue(KEY_ENTITY_ID, event.entityId());
+            observation.highCardinalityKeyValue(LoaderTags.EVENT_ID, event.eventId());
+            observation.highCardinalityKeyValue(LoaderTags.ENTITY_ID, event.entityId());
             outcome = processor.process(event);
         }
         catch (RuntimeException ex) {
@@ -221,7 +215,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
 
     private static boolean isUnprocessable(Throwable ex) {
         for (Throwable t = ex; t != null; t = t.getCause()) {
-            if (t instanceof AmqpRejectAndDontRequeueException) {
+            if (t instanceof UnprocessableEventException) {
                 return true;
             }
         }

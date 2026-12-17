@@ -7,16 +7,15 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import com.example.dataplatform.events.Topology;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.amqp.AmqpRejectAndDontRequeueException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.listener.ListenerExecutionFailedException;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 
 /**
@@ -71,7 +70,7 @@ public class DeadLetterPublisher {
         if (queue == null) {
             throw new IllegalStateException("Message " + properties.getMessageId() + " has no consumer queue");
         }
-        String deadLetterQueue = queue + ".dlq";
+        String deadLetterQueue = Topology.deadLetterQueue(queue);
         String reason = describe(cause);
 
         properties.setHeader("x-dp-error", reason);
@@ -118,17 +117,9 @@ public class DeadLetterPublisher {
         }
     }
 
-    /** Describes the most relevant exception, skipping the listener container's wrappers. */
+    /** The exception's type and the first line of its message, for a header or a log line. */
     static String describe(Throwable cause) {
-        Throwable relevant = cause;
-        while (relevant != null && (relevant instanceof ListenerExecutionFailedException
-                || (relevant.getClass() == AmqpRejectAndDontRequeueException.class && relevant.getCause() != null))) {
-            relevant = relevant.getCause();
-        }
-        if (relevant == null) {
-            relevant = cause;
-        }
-        String message = String.valueOf(relevant.getMessage()).lines().findFirst().orElse("").strip();
-        return relevant.getClass().getSimpleName() + ": " + message;
+        String message = String.valueOf(cause.getMessage()).lines().findFirst().orElse("").strip();
+        return cause.getClass().getSimpleName() + ": " + message;
     }
 }

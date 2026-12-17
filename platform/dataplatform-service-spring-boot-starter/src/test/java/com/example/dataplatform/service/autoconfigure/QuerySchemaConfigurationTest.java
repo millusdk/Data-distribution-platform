@@ -19,11 +19,10 @@ import org.springframework.graphql.execution.GraphQlSource;
 class QuerySchemaConfigurationTest {
 
     @Test
-    void addsGeneratedTypesForEveryQueryFieldsBeanWithATypeName() throws Exception {
+    void addsGeneratedTypesForEveryQueryFieldsBean() throws Exception {
         GraphQlSource.SchemaResourceBuilder builder = customize(
                 QueryFields.builder("Product").id("id", "id").build(),
-                QueryFields.builder("Order").id("id", "id").build(),
-                QueryFields.builder().id("id", "id").build());
+                QueryFields.builder("Order").id("id", "id").build());
 
         ArgumentCaptor<Resource> resources = ArgumentCaptor.forClass(Resource.class);
         verify(builder, times(2)).schemaResources(resources.capture());

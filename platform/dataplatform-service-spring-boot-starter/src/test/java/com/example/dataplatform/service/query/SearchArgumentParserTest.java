@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 
 class SearchArgumentParserTest {
 
-    private static final QueryFields FIELDS = QueryFields.builder()
+    private static final QueryFields FIELDS = QueryFields.builder("Product")
             .id("id", "id")
             .string("name", "name.keyword", "name")
             .text("description", "description")

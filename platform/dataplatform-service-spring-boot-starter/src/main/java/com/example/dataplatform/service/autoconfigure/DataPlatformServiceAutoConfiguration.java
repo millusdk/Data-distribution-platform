@@ -69,15 +69,15 @@ public class DataPlatformServiceAutoConfiguration {
     }
 
     /**
-     * Adds the page type, filter input, sort input and sort enum of every {@link QueryFields} bean with a
-     * type name to the schema (see {@link QuerySchema}), so they always match the fields.
+     * Adds the page type, filter input, sort input and sort enum of every {@link QueryFields} bean to the
+     * schema (see {@link QuerySchema}), so they always match the fields.
      */
     @Bean
     GraphQlSourceBuilderCustomizer dataPlatformQuerySchema(ObjectProvider<QueryFields> queryFields) {
         return builder -> {
             Set<String> typeNames = new HashSet<>();
-            queryFields.orderedStream().filter(fields -> fields.typeName().isPresent()).forEach(fields -> {
-                String typeName = fields.typeName().get();
+            queryFields.orderedStream().forEach(fields -> {
+                String typeName = fields.typeName();
                 if (!typeNames.add(typeName)) {
                     throw new IllegalStateException("More than one QueryFields bean for the GraphQL type " + typeName);
                 }

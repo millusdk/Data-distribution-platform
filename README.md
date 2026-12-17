@@ -184,12 +184,14 @@ For each internal system `<sys>` and entity type `<type>`, `topology.json` holds
 |---|---|---|
 | Exchange | `dp.<sys>.changes` | topic |
 | Exchange | `dp.<sys>.dlx` | direct |
-| Queue | `dp.<sys>.<type>` | quorum, with the retry arguments below |
+| Queue | `dp.<sys>.<type>` | quorum, with the retry settings below |
 | Queue | `dp.<sys>.<type>.dlq` | quorum |
 | Binding | `dp.<sys>.changes` → `dp.<sys>.<type>` | routing key `<type>` |
 | Binding | `dp.<sys>.dlx` → `dp.<sys>.<type>.dlq` | routing key `dp.<sys>.<type>.dlq` |
 
-The queue's arguments must match the loader's `dataplatform.loader.retry.*` settings:
+The queue's settings should match the loader's `dataplatform.loader.retry.*` settings. The local
+bootstrap sets them as queue arguments; the hosting provider may use these or the matching
+policy keys:
 
 | Argument | Value |
 |---|---|
@@ -202,13 +204,18 @@ The queue's arguments must match the loader's `dataplatform.loader.retry.*` sett
 | `x-dead-letter-routing-key` | `dp.<sys>.<type>.dlq` |
 | `x-single-active-consumer` | `true`, only for a loader with `sequential: true` (see [Processing events one at a time](#processing-events-one-at-a-time)) |
 
-RabbitMQ only applies queue arguments when it creates a queue, so changing them later means
-recreating the queue. The example loader has a test (`RabbitTopologyDefinitionsTest`) that
+Outside local development, RabbitMQ is configured by the hosting provider, including how
+these settings change (RabbitMQ only applies queue arguments when it creates a queue; policies
+can change on live queues). If they differ from the loader's settings, nothing is lost: the
+loader dead-letters a message itself, with the error in its headers, once it has failed
+`max-retries` + 1 times, and a lower broker delivery limit dead-letters it earlier without
+those headers. Single active consumer for a sequential loader is the exception: without it,
+replicas process events in parallel. The example loader has a test (`RabbitTopologyDefinitionsTest`) that
 compares `topology.json` with its configuration at build time; a loader of your own can copy it.
 
 **Loaders don't create the topology.** At startup, a loader checks that its queue and
-dead-letter queue exist and have exactly the arguments above, and stops with an error naming
-the queue and the argument that differs if not. Internal systems don't declare anything
+dead-letter queue exist, and stops with an error naming the missing queue if not. It doesn't
+check how they are configured: those settings may be policies, which a loader can't see. Internal systems don't declare anything
 either: they publish to `dp.<sys>.changes`. For local development against a broker without the
 bootstrap, set `dataplatform.loader.declare-topology=true`, and the loader declares its part of
 the topology as described above.
@@ -264,8 +271,8 @@ dataplatform:
 - The loader consumes with exactly one thread, whatever the listener's concurrency says.
 - The queue must have a single active consumer (`x-single-active-consumer: true` in the broker
   bootstrap). Then only one consumer gets events across all replicas of the loader; the other
-  replicas wait as standbys, and one takes over when the active one stops. The loader checks the
-  argument at startup and refuses to start without it.
+  replicas wait as standbys, and one takes over when the active one stops. The loader doesn't
+  check this; it is part of the hand-over to whoever configures RabbitMQ.
 - Events are processed strictly one after another, so the last write is always the latest
   state. Throughput is that of a single consumer.
 
@@ -591,7 +598,7 @@ properties. See `examples/example-loader/src/main/resources/application.yml`. Do
 `spring.rabbitmq.listener.simple.retry.*`: loaders retry through the broker, and refuse to start
 when Spring's in-process retry is enabled as well.
 
-The retry settings become arguments of the loader's queue, which RabbitMQ applies only when it
-creates the queue. Loaders need RabbitMQ 4.3 or newer. If your local RabbitMQ volume has queues
+The retry settings must also be set on the loader's queue in RabbitMQ (see
+[RabbitMQ topology](#rabbitmq-topology)). Loaders need RabbitMQ 4.3 or newer. If your local RabbitMQ volume has queues
 from an older version of the loader, remove them (or run `docker compose down -v`) before you
 start the loader.

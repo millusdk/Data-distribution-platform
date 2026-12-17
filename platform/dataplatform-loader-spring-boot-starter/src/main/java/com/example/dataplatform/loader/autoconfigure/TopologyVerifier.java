@@ -14,24 +14,26 @@ import org.springframework.amqp.rabbit.core.RabbitOperations;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 
 /**
- * Checks at startup that the RabbitMQ topology this loader consumes exists, and was created
- * with the arguments this loader's configuration needs, when the loader does not declare it
- * itself ({@code dataplatform.loader.declare-topology=false}, the default). The topology is
+ * Checks at startup that the queues this loader consumes exist, when the loader does not
+ * declare them itself ({@code dataplatform.loader.declare-topology=false}, the default). The topology is
  * created by the broker's bootstrap, before loaders and internal systems are deployed, so no
  * event can be published before its queue exists.
  * <p>
  * Runs before the listener containers start. For each queue, a passive declare tests that it
- * exists, without creating it. A second declare with the arguments of {@link LoaderQueues}
- * then changes nothing when they match, and is refused by RabbitMQ when the bootstrap created
- * the queue with other arguments (retry settings, dead-lettering, single active consumer).
- * Either problem stops the startup with a message that says what to do.
+ * exists, without creating it; a missing queue stops the startup with a message that says what
+ * to do.
+ * <p>
+ * Only existence is checked, not how the queues are configured. Outside local development,
+ * RabbitMQ is configured by the hosting provider, which may set retry, dead-lettering and limits
+ * as queue arguments or as policies; neither is visible to a loader alone. The settings the
+ * README lists for the hand-over (in particular single active consumer for a sequential loader)
+ * are the hosting provider's responsibility.
  */
 class TopologyVerifier implements SmartInitializingSingleton {
 
     private static final Logger log = LoggerFactory.getLogger(TopologyVerifier.class);
 
     private static final int NOT_FOUND = 404;
-    private static final int PRECONDITION_FAILED = 406;
 
     private static final String SEE_README = "Loaders don't create the RabbitMQ topology: it is part of the broker's "
             + "bootstrap, applied before loaders and internal systems are deployed (see the README, 'RabbitMQ "
@@ -65,30 +67,11 @@ class TopologyVerifier implements SmartInitializingSingleton {
             }
             throw ex;
         }
-        try {
-            rabbit.execute(channel -> channel.queueDeclare(name, queue.isDurable(), queue.isExclusive(),
-                    queue.isAutoDelete(), queue.getArguments()));
-        }
-        catch (AmqpException ex) {
-            if (replyCode(ex) == PRECONDITION_FAILED) {
-                throw new IllegalStateException("Queue " + name + " was created with other arguments than this "
-                        + "loader's configuration needs (" + replyText(ex) + "). Expected: " + queue.getArguments()
-                        + ". Correct the broker's bootstrap, or the loader's dataplatform.loader.retry.* and "
-                        + "sequential settings; RabbitMQ only applies queue arguments when it creates a queue, so "
-                        + "changing them means recreating the queue. " + SEE_README, ex);
-            }
-            throw ex;
-        }
     }
 
     private static int replyCode(Throwable ex) {
         AMQP.Channel.Close close = channelClose(ex);
         return close == null ? -1 : close.getReplyCode();
-    }
-
-    private static String replyText(Throwable ex) {
-        AMQP.Channel.Close close = channelClose(ex);
-        return close == null ? ex.getMessage() : close.getReplyText();
     }
 
     private static AMQP.Channel.Close channelClose(Throwable ex) {

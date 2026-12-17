@@ -11,7 +11,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.springframework.amqp.core.AmqpAdmin;
-import org.springframework.amqp.core.QueueInformation;
 import org.springframework.context.SmartLifecycle;
 
 /**
@@ -61,20 +60,12 @@ public class QueueDepthGauges implements MeterBinder, SmartLifecycle {
     /** Asks the broker for both queues' message counts. Never throws. */
     public void update() {
         try {
-            queueDepth.set(messageCount(properties.queueName()));
-            deadLetterDepth.set(messageCount(Topology.deadLetterQueue(properties.queueName())));
+            queueDepth.set(Queues.messageCount(admin, properties.queueName()));
+            deadLetterDepth.set(Queues.messageCount(admin, Topology.deadLetterQueue(properties.queueName())));
         }
         catch (RuntimeException ex) {
             log.debug("Could not read the queue depths: {}", ex.toString());
         }
-    }
-
-    private long messageCount(String queue) {
-        QueueInformation info = admin.getQueueInfo(queue);
-        if (info == null) {
-            throw new IllegalStateException("Queue " + queue + " does not exist");
-        }
-        return info.getMessageCount();
     }
 
     long queueDepth() {

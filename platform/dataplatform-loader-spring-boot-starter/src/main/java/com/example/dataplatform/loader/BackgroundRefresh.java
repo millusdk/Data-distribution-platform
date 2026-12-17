@@ -12,7 +12,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import org.springframework.amqp.core.AmqpAdmin;
-import org.springframework.amqp.core.QueueInformation;
 import org.springframework.context.SmartLifecycle;
 
 /**
@@ -75,11 +74,7 @@ public class BackgroundRefresh implements SmartLifecycle {
     private String runOnce(Observation observation) {
         try {
             String queue = properties.queueName();
-            QueueInformation info = admin.getQueueInfo(queue);
-            if (info == null) {
-                throw new IllegalStateException("Queue " + queue + " does not exist");
-            }
-            long waiting = info.getMessageCount();
+            long waiting = Queues.messageCount(admin, queue);
             if (waiting > 0) {
                 log.debug("Background refresh skipped: {} event(s) wait in {}", waiting, queue);
                 return "busy";

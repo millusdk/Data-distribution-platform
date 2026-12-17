@@ -55,9 +55,7 @@ class IndexVerifierTest {
         when(indices.getMapping(anyRequest())).thenReturn(mapping(PRODUCT_MAPPING));
         IndexVerifier verifier = verifier(Duration.ZERO);
 
-        verifier.afterPropertiesSet();
-
-        assertThatNoException().isThrownBy(() -> verifier.verifyFields("dp-demo-product", productFields(),
+        assertThatNoException().isThrownBy(() -> verifier.verify("dp-demo-product", productFields(),
                 List.of("name^3", "description")));
     }
 
@@ -65,8 +63,9 @@ class IndexVerifierTest {
     void aMissingIndexFailsAtOnce() throws Exception {
         when(indices.getMapping(anyRequest())).thenThrow(error(404, "index_not_found_exception"));
 
-        assertThatIllegalStateException().isThrownBy(() -> verifier(Duration.ofMinutes(1)).afterPropertiesSet())
-                .withMessageContaining("index 'dp-demo-product' doesn't exist")
+        assertThatIllegalStateException().isThrownBy(() -> verifyProduct(verifier(Duration.ofMinutes(1))))
+                .withMessageContaining("Index 'dp-demo-product'")
+                .withMessageContaining("it doesn't exist")
                 .withMessageContaining("infra/elasticsearch/indexes");
         verify(indices, times(1)).getMapping(anyRequest());
     }
@@ -77,7 +76,7 @@ class IndexVerifierTest {
                 { "properties": { "id": { "type": "text" } } }
                 """));
 
-        assertThatIllegalStateException().isThrownBy(() -> verifier(Duration.ZERO).afterPropertiesSet())
+        assertThatIllegalStateException().isThrownBy(() -> verifyProduct(verifier(Duration.ZERO)))
                 .withMessageContaining("tie-breaker field (dataplatform.service.tie-breaker-field): 'id' is mapped "
                         + "as text in index dp-demo-product-000001 (dp-demo-product), but needs one of "
                         + "[constant_keyword, keyword, wildcard]")
@@ -88,7 +87,6 @@ class IndexVerifierTest {
     void namesEveryQueryFieldTheIndexDoesntMapAsNeeded() throws Exception {
         when(indices.getMapping(anyRequest())).thenReturn(mapping(PRODUCT_MAPPING));
         IndexVerifier verifier = verifier(Duration.ZERO);
-        verifier.afterPropertiesSet();
         QueryFields fields = QueryFields.builder("Product")
                 .number("price", "price")
                 .integer("stock", "price")
@@ -97,7 +95,7 @@ class IndexVerifierTest {
                 .build();
 
         assertThatIllegalStateException()
-                .isThrownBy(() -> verifier.verifyFields("dp-demo-product", fields, List.of("nmae")))
+                .isThrownBy(() -> verifier.verify("dp-demo-product", fields, List.of("nmae")))
                 .withMessageContaining("query field 'stock' (INTEGER): 'price' is mapped as scaled_float")
                 .withMessageContaining("query field 'name' (STRING): 'name' is mapped as text")
                 .withMessageContaining("query field 'name' (STRING), full-text: 'name.keyword' is mapped as keyword")
@@ -107,13 +105,24 @@ class IndexVerifierTest {
     }
 
     @Test
+    void eachIndexIsFetchedOnce() throws Exception {
+        when(indices.getMapping(anyRequest())).thenReturn(mapping(PRODUCT_MAPPING));
+        IndexVerifier verifier = verifier(Duration.ZERO);
+
+        verifyProduct(verifier);
+        verifier.verify("dp-demo-product", productFields(), List.of("description"));
+
+        verify(indices, times(1)).getMapping(anyRequest());
+    }
+
+    @Test
     void retriesWhileElasticsearchIsUnreachable() throws Exception {
         when(indices.getMapping(anyRequest()))
                 .thenThrow(new ConnectException("Connection refused"))
                 .thenThrow(error(503, "cluster_block_exception"))
                 .thenReturn(mapping(PRODUCT_MAPPING));
 
-        verifier(Duration.ofSeconds(5)).afterPropertiesSet();
+        verifyProduct(verifier(Duration.ofSeconds(5)));
 
         verify(indices, times(3)).getMapping(anyRequest());
     }
@@ -122,7 +131,7 @@ class IndexVerifierTest {
     void givesUpAfterTheTimeout() throws Exception {
         when(indices.getMapping(anyRequest())).thenThrow(new ConnectException("Connection refused"));
 
-        assertThatIllegalStateException().isThrownBy(() -> verifier(Duration.ofMillis(50)).afterPropertiesSet())
+        assertThatIllegalStateException().isThrownBy(() -> verifyProduct(verifier(Duration.ofMillis(50))))
                 .withMessageContaining("Elasticsearch is unreachable")
                 .withMessageContaining("index-check-timeout")
                 .withCauseInstanceOf(ConnectException.class);
@@ -155,9 +164,12 @@ class IndexVerifierTest {
     }
 
     private IndexVerifier verifier(Duration timeout) {
-        ServiceProperties properties = TestProperties.service("index-check-timeout", timeout.toMillis() + "ms",
-                "indexes", "dp-demo-product");
+        ServiceProperties properties = TestProperties.service("index-check-timeout", timeout.toMillis() + "ms");
         return new IndexVerifier(client, properties, Duration.ofMillis(1));
+    }
+
+    private static void verifyProduct(IndexVerifier verifier) {
+        verifier.verify("dp-demo-product", null, List.of());
     }
 
     @SuppressWarnings("unchecked")
@@ -165,7 +177,7 @@ class IndexVerifierTest {
         return any(Function.class);
     }
 
-    private static ElasticsearchException error(int status, String type) {
+    static ElasticsearchException error(int status, String type) {
         return new ElasticsearchException("indices.get_mapping", ErrorResponse.of(e -> e.status(status)
                 .error(c -> c.type(type).reason(type))));
     }

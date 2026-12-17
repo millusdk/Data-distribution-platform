@@ -38,27 +38,35 @@ public final class QueryFields {
 
     private static final Pattern TYPE_NAME = Pattern.compile("[A-Z][A-Za-z0-9]*");
 
-    /** Field type; determines the GraphQL filter input type and the allowed operators. */
+    /**
+     * Field type. Everything that depends on the type is declared here, in one place: the
+     * GraphQL filter input clients use ({@link #filterType()}, defined in the starter's common
+     * schema), the operators the parser accepts ({@link #operators()}, the same as the fields of
+     * that input; a test compares them), and the Elasticsearch mapping types its storage path
+     * may have ({@link #mappingTypes()}, checked on startup).
+     */
     public enum Type {
-        /** {@code IdFilter}: eq, in, prefix, exists. */
-        ID("IdFilter"),
-        /** {@code StringFilter}: eq, in, prefix, exists, and match if it has a text path. */
-        STRING("StringFilter"),
-        /** {@code TextFilter}: match, exists. Not sortable. */
-        TEXT("TextFilter"),
-        /** {@code FloatFilter}: eq, in, gt, gte, lt, lte, exists. */
-        NUMBER("FloatFilter"),
-        /** {@code IntFilter}: eq, in, gt, gte, lt, lte, exists. */
-        INTEGER("IntFilter"),
-        /** {@code DateTimeFilter}: eq, gt, gte, lt, lte, exists (ISO-8601 values). */
-        DATE_TIME("DateTimeFilter"),
-        /** {@code BooleanFilter}: eq, exists. */
-        BOOLEAN("BooleanFilter");
+        ID("IdFilter", Set.of("eq", "in", "prefix", "exists"), KEYWORD_TYPES),
+        /** {@code match} only for fields with a full-text path. */
+        STRING("StringFilter", Set.of("eq", "in", "prefix", "match", "exists"), KEYWORD_TYPES),
+        /** Full text only: no exact matching, not sortable. Its mapping types are those of the text path. */
+        TEXT("TextFilter", Set.of("match", "exists"), Set.of("text", "match_only_text", "search_as_you_type")),
+        NUMBER("FloatFilter", Set.of("eq", "in", "gt", "gte", "lt", "lte", "exists"), Set.of("long", "integer",
+                "short", "byte", "unsigned_long", "double", "float", "half_float", "scaled_float")),
+        INTEGER("IntFilter", Set.of("eq", "in", "gt", "gte", "lt", "lte", "exists"),
+                Set.of("long", "integer", "short", "byte", "unsigned_long")),
+        /** ISO-8601 values. */
+        DATE_TIME("DateTimeFilter", Set.of("eq", "gt", "gte", "lt", "lte", "exists"), Set.of("date", "date_nanos")),
+        BOOLEAN("BooleanFilter", Set.of("eq", "exists"), Set.of("boolean"));
 
         private final String filterType;
+        private final Set<String> operators;
+        private final Set<String> mappingTypes;
 
-        Type(String filterType) {
+        Type(String filterType, Set<String> operators, Set<String> mappingTypes) {
             this.filterType = filterType;
+            this.operators = operators;
+            this.mappingTypes = mappingTypes;
         }
 
         /** The GraphQL input type with this type's conditions, from the common schema. */
@@ -66,11 +74,24 @@ public final class QueryFields {
             return filterType;
         }
 
+        /** The operators of {@link #filterType()}, e.g. {@code eq} and {@code prefix}. */
+        public Set<String> operators() {
+            return operators;
+        }
+
+        /** The Elasticsearch mapping types a field of this type can be stored as. */
+        public Set<String> mappingTypes() {
+            return mappingTypes;
+        }
+
         /** Numbers, whole or not: compared as numbers, with ranges. */
         public boolean numeric() {
             return this == NUMBER || this == INTEGER;
         }
     }
+
+    /** Mapping types for exact matching and sorting on strings. */
+    private static final Set<String> KEYWORD_TYPES = Set.of("keyword", "constant_keyword", "wildcard");
 
     /**
      * @param name        name of the field in the GraphQL schema

@@ -11,7 +11,6 @@ import java.util.Map;
 import com.example.dataplatform.service.InvalidQueryException;
 import com.example.dataplatform.service.ServiceProperties;
 import com.example.dataplatform.service.query.QueryFields.Field;
-import com.example.dataplatform.service.query.QueryFields.Type;
 
 /**
  * Turns the {@code filter} and {@code sort} arguments of a GraphQL search into a
@@ -164,17 +163,17 @@ public class SearchArgumentParser {
                 if (++conditions > maxConditions) {
                     throw new InvalidQueryException("filter has more than " + maxConditions + " conditions");
                 }
+                if (!field.type().operators().contains(op) || ("match".equals(op) && field.textPath() == null)) {
+                    throw unsupported(field, op);
+                }
                 switch (op) {
-                    case "eq" -> filters.add(new Filter.Equals(exactPath(field, op), value(field, value)));
-                    case "in" -> filters.add(new Filter.In(exactPath(field, op), values(field, value)));
-                    case "gt" -> gt = rangeValue(field, op, value);
-                    case "gte" -> gte = rangeValue(field, op, value);
-                    case "lt" -> lt = rangeValue(field, op, value);
-                    case "lte" -> lte = rangeValue(field, op, value);
+                    case "eq" -> filters.add(new Filter.Equals(field.path(), value(field, value)));
+                    case "in" -> filters.add(new Filter.In(field.path(), values(field, value)));
+                    case "gt" -> gt = rangeValue(field, value);
+                    case "gte" -> gte = rangeValue(field, value);
+                    case "lt" -> lt = rangeValue(field, value);
+                    case "lte" -> lte = rangeValue(field, value);
                     case "prefix" -> {
-                        if (field.type() != Type.ID && field.type() != Type.STRING) {
-                            throw unsupported(field, op);
-                        }
                         String prefix = text(field, value);
                         if (prefix.length() < minPrefixLength) {
                             throw new InvalidQueryException("'prefix' on '" + field.name() + "' needs at least "
@@ -182,17 +181,12 @@ public class SearchArgumentParser {
                         }
                         filters.add(new Filter.Prefix(field.path(), prefix));
                     }
-                    case "match" -> {
-                        if (field.textPath() == null) {
-                            throw unsupported(field, op);
-                        }
-                        filters.add(new Filter.Match(field.textPath(), text(field, value)));
-                    }
+                    case "match" -> filters.add(new Filter.Match(field.textPath(), text(field, value)));
                     case "exists" -> {
                         Filter exists = new Filter.Exists(field.path() != null ? field.path() : field.textPath());
                         filters.add(Boolean.TRUE.equals(value) ? exists : new Filter.Not(exists));
                     }
-                    default -> throw unsupported(field, op);
+                    default -> throw new IllegalStateException("Operator " + op + " has no parsing");
                 }
             }
             if (gt != null || gte != null || lt != null || lte != null) {
@@ -205,19 +199,9 @@ public class SearchArgumentParser {
         }
     }
 
-    private static String exactPath(Field field, String op) {
-        if (field.path() == null) {
-            throw unsupported(field, op);
-        }
-        return field.path();
-    }
-
-    private static Object rangeValue(Field field, String op, Object value) {
-        return switch (field.type()) {
-            case NUMBER, INTEGER -> number(field, value);
-            case DATE_TIME -> dateTime(field, value);
-            default -> throw unsupported(field, op);
-        };
+    /** Only for the types with range operators: numbers and dates. */
+    private static Object rangeValue(Field field, Object value) {
+        return field.type().numeric() ? number(field, value) : dateTime(field, value);
     }
 
     private List<Object> values(Field field, Object value) {

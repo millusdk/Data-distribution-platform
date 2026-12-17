@@ -22,7 +22,6 @@ class ServicePropertiesTest {
         assertThat(properties.minPrefixLength()).isEqualTo(2);
         assertThat(properties.searchTimeout()).isEqualTo(Duration.ofSeconds(5));
         assertThat(properties.tieBreakerField()).isEqualTo("id");
-        assertThat(properties.indexes()).isEmpty();
     }
 
     @Test

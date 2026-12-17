@@ -111,6 +111,21 @@ class SearchArgumentParserTest {
                 .isThrownBy(() -> parser.filter(FIELDS, Map.of("description", Map.of("eq", "x"))));
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> parser.filter(FIELDS, Map.of("price", Map.of("match", "x"))));
+        // Only what the type's filter input in the common schema offers
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> parser.filter(FIELDS, Map.of("updatedAt", Map.of("in", List.of("2026-01-01")))))
+                .withMessage("Operator 'in' is not supported on 'updatedAt' (date_time)");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> parser.filter(FIELDS, Map.of("stock", Map.of("prefix", "12"))));
+    }
+
+    @Test
+    void matchNeedsAFullTextPath() {
+        QueryFields keywordOnly = QueryFields.builder("Product").string("sku", "sku").build();
+
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> parser.filter(keywordOnly, Map.of("sku", Map.of("match", "x"))))
+                .withMessage("Operator 'match' is not supported on 'sku' (string)");
     }
 
     @Test

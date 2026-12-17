@@ -1,7 +1,6 @@
 package com.example.dataplatform.service;
 
 import java.time.Duration;
-import java.util.List;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -15,14 +14,7 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * Configuration shared by all data platform GraphQL services.
- *
- * <pre>
- * dataplatform:
- *   service:
- *     indexes:
- *       - dp-example-product
- * </pre>
- *
+ * <p>
  * The limits protect the service and the cluster against expensive queries from (possibly
  * external) clients. The defaults leave room for normal use. Default values are only those of
  * {@code @DefaultValue}, and the constraints are checked when the properties are bound: an
@@ -53,12 +45,8 @@ import org.springframework.validation.annotation.Validated;
  *                            {@code totalElements} is the limit and {@code totalElementsExact}
  *                            is false, unless the search asks for an exact count. Counting
  *                            every match of a broad search on a large index is expensive.
- * @param indexCheckTimeout   how long the startup check of the indexes waits for an unreachable
+ * @param indexCheckTimeout   how long the startup check of an index waits for an unreachable
  *                            Elasticsearch before the startup fails, see {@link IndexVerifier}
- * @param indexes             aliases of the indexes this service owns and reads from. They are
- *                            created and changed outside the application (by the hosting
- *                            provider, locally by the Compose bootstrap); the service checks
- *                            them on startup, see {@link IndexVerifier}.
  */
 @ConfigurationProperties("dataplatform.service")
 @Validated
@@ -76,8 +64,7 @@ public record ServiceProperties(
         @DefaultValue("id") @NotBlank String tieBreakerField,
         @DefaultValue("1m") @NotNull @DurationMin(seconds = 1) Duration snapshotKeepAlive,
         @DefaultValue("10000") @Positive int countLimit,
-        @DefaultValue("2m") @NotNull @DurationMin(seconds = 0) Duration indexCheckTimeout,
-        List<String> indexes) {
+        @DefaultValue("2m") @NotNull @DurationMin(seconds = 0) Duration indexCheckTimeout) {
 
     public ServiceProperties {
         if (defaultPageSize > maxPageSize) {
@@ -88,6 +75,5 @@ public record ServiceProperties(
             throw new IllegalStateException("Property 'dataplatform.service.min-prefix-length' (" + minPrefixLength
                     + ") must not be larger than 'max-input-length' (" + maxInputLength + ")");
         }
-        indexes = indexes != null ? List.copyOf(indexes) : List.of();
     }
 }

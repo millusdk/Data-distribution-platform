@@ -16,52 +16,47 @@ import co.elastic.clients.elasticsearch._types.mapping.PropertyBase;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
 import com.example.dataplatform.events.DocumentMetadata;
 import com.example.dataplatform.service.query.QueryFields;
+import com.example.dataplatform.service.query.QueryFields.Type;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.beans.factory.InitializingBean;
-
 /**
- * Checks on startup that the indexes the service reads from exist and are mapped the way the
- * service needs. Indexes are created and changed outside the application, by the hosting
- * provider (locally by the Compose bootstrap from {@code infra/elasticsearch/indexes}), so the
- * service only verifies them and fails its startup with a message naming what is missing.
+ * Checks that the indexes the service reads from exist and are mapped the way the service
+ * needs. Indexes are created and changed outside the application, by the hosting provider
+ * (locally by the Compose bootstrap from {@code infra/elasticsearch/indexes}), so the service
+ * only verifies them.
  * <p>
- * For every index of {@code dataplatform.service.indexes} (an alias; every physical index it
+ * An index is checked when the first repository for it is created
+ * ({@link DocumentRepositoryFactory}); repositories are beans, so a problem stops the startup
+ * with a message naming what is missing. For each index (an alias; every physical index it
  * points to is checked):
  * <ul>
  * <li>it exists;</li>
  * <li>the tie-breaker field ({@code dataplatform.service.tie-breaker-field}) is a keyword, so
  * every search can sort on it;</li>
  * <li>{@code _dp.refreshedAt} is a date, so the loader can stamp documents for the background
- * refresh even under a {@code strict} mapping.</li>
+ * refresh even under a {@code strict} mapping;</li>
+ * <li>every field the repository filters, sorts and searches on is mapped with a type its
+ * queries work on ({@link Type#mappingTypes()}).</li>
  * </ul>
- * When a repository is created ({@link DocumentRepositoryFactory}), the fields it filters,
- * sorts and searches on are checked against the same mappings.
- * <p>
  * If Elasticsearch can't be reached, the check is retried with a growing delay for
  * {@code dataplatform.service.index-check-timeout} before the startup fails. A missing index or
  * field fails at once: waiting doesn't fix it.
  */
-public class IndexVerifier implements InitializingBean {
+public class IndexVerifier {
 
     private static final Logger log = LoggerFactory.getLogger(IndexVerifier.class);
 
     private static final Duration MAX_BACKOFF = Duration.ofSeconds(10);
 
-    private static final Set<String> KEYWORD = Set.of("keyword", "constant_keyword", "wildcard");
-    private static final Set<String> TEXT = Set.of("text", "match_only_text", "search_as_you_type");
-    private static final Set<String> INTEGER = Set.of("long", "integer", "short", "byte", "unsigned_long");
-    private static final Set<String> NUMBER = union(INTEGER, Set.of("double", "float", "half_float", "scaled_float"));
-    private static final Set<String> DATE = Set.of("date", "date_nanos");
-    private static final Set<String> BOOLEAN = Set.of("boolean");
-    private static final Set<String> SEARCHABLE = union(TEXT, KEYWORD);
+    /** Mapping types a search field can have: full text, or exact strings. */
+    private static final Set<String> SEARCHABLE = union(Type.TEXT.mappingTypes(), Type.STRING.mappingTypes());
 
     private final ElasticsearchClient client;
     private final ServiceProperties properties;
     private final Duration initialBackoff;
 
-    /** Alias to the mapping of each physical index it points to. */
+    /** Alias to the mapping of each physical index it points to, for the indexes checked so far. */
     private final Map<String, Map<String, TypeMapping>> mappings = new LinkedHashMap<>();
 
     public IndexVerifier(ElasticsearchClient client, ServiceProperties properties) {
@@ -74,47 +69,27 @@ public class IndexVerifier implements InitializingBean {
         this.initialBackoff = initialBackoff;
     }
 
-    @Override
-    public void afterPropertiesSet() throws InterruptedException {
-        List<String> problems = new ArrayList<>();
-        for (String alias : properties.indexes()) {
-            Map<String, TypeMapping> indexMappings = fetch(alias);
-            if (indexMappings.isEmpty()) {
-                problems.add("index '" + alias + "' doesn't exist. Indexes are created outside the service "
-                        + "(by the hosting provider; locally by the elasticsearch-bootstrap container from "
-                        + "infra/elasticsearch/indexes)");
-                continue;
-            }
-            mappings.put(alias, indexMappings);
-            check(alias, properties.tieBreakerField(), "the tie-breaker field (dataplatform.service."
-                    + "tie-breaker-field)", KEYWORD, problems);
-            check(alias, DocumentMetadata.REFRESHED_AT_PATH, "the platform's own field for the background refresh",
-                    DATE, problems);
-        }
-        fail(problems);
-        mappings.forEach((alias, indexMappings) -> log.info("Index {} ({}) is mapped as the service needs", alias,
-                String.join(", ", indexMappings.keySet())));
-    }
-
     /**
-     * Checks that every field of {@code fields} and every search field is mapped in
-     * {@code alias} with a type its queries work on.
+     * Checks that {@code alias} exists and has the platform's fields, the first time it is asked
+     * for, and that every field of {@code fields} and every search field is mapped in it with a
+     * type its queries work on.
      *
-     * @throws IllegalStateException naming every field that isn't
+     * @param fields what the repository filters and sorts on; {@code null} for neither
+     * @throws IllegalStateException naming every problem found
      */
-    void verifyFields(String alias, QueryFields fields, List<String> searchFields) {
+    synchronized void verify(String alias, QueryFields fields, List<String> searchFields) {
         if (!mappings.containsKey(alias)) {
-            throw new IllegalStateException("Index '" + alias + "' was not checked on startup");
+            verifyIndex(alias);
         }
         List<String> problems = new ArrayList<>();
         if (fields != null) {
             for (QueryFields.Field field : fields.fields()) {
                 String role = "query field '" + field.name() + "' (" + field.type() + ")";
                 if (field.path() != null) {
-                    check(alias, field.path(), role, exactTypes(field.type()), problems);
+                    check(alias, field.path(), role, field.type().mappingTypes(), problems);
                 }
                 if (field.textPath() != null) {
-                    check(alias, field.textPath(), role + ", full-text", TEXT, problems);
+                    check(alias, field.textPath(), role + ", full-text", Type.TEXT.mappingTypes(), problems);
                 }
             }
         }
@@ -124,18 +99,33 @@ public class IndexVerifier implements InitializingBean {
                 check(alias, path, "search field '" + searchField + "'", SEARCHABLE, problems);
             }
         }
-        fail(problems);
+        fail(alias, problems);
     }
 
-    private static Set<String> exactTypes(QueryFields.Type type) {
-        return switch (type) {
-            case ID, STRING -> KEYWORD;
-            case TEXT -> TEXT;
-            case NUMBER -> NUMBER;
-            case INTEGER -> INTEGER;
-            case DATE_TIME -> DATE;
-            case BOOLEAN -> BOOLEAN;
-        };
+    private void verifyIndex(String alias) {
+        Map<String, TypeMapping> indexMappings;
+        try {
+            indexMappings = fetch(alias);
+        }
+        catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while checking index '" + alias + "'", ex);
+        }
+        if (indexMappings.isEmpty()) {
+            fail(alias, List.of("it doesn't exist. Indexes are created outside the service (by the hosting "
+                    + "provider; locally by the elasticsearch-bootstrap container from infra/elasticsearch/indexes)"));
+        }
+        mappings.put(alias, indexMappings);
+        List<String> problems = new ArrayList<>();
+        check(alias, properties.tieBreakerField(), "the tie-breaker field (dataplatform.service.tie-breaker-field)",
+                Type.ID.mappingTypes(), problems);
+        check(alias, DocumentMetadata.REFRESHED_AT_PATH, "the platform's own field for the background refresh",
+                Type.DATE_TIME.mappingTypes(), problems);
+        if (!problems.isEmpty()) {
+            mappings.remove(alias);
+            fail(alias, problems);
+        }
+        log.info("Index {} ({}) exists and has the platform's fields", alias, String.join(", ", indexMappings.keySet()));
     }
 
     private void check(String alias, String path, String role, Set<String> allowed, List<String> problems) {
@@ -212,9 +202,9 @@ public class IndexVerifier implements InitializingBean {
         return next.compareTo(MAX_BACKOFF) > 0 ? MAX_BACKOFF : next;
     }
 
-    private static void fail(List<String> problems) {
+    private static void fail(String alias, List<String> problems) {
         if (!problems.isEmpty()) {
-            throw new IllegalStateException("The service's indexes don't match what it needs:\n  - "
+            throw new IllegalStateException("Index '" + alias + "' doesn't match what the service needs:\n  - "
                     + String.join("\n  - ", problems));
         }
     }

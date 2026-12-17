@@ -157,11 +157,11 @@ http://localhost:9200 (try `/dp-example-product/_search`).
 4. **Service.** Create a Spring Boot app that depends on `dataplatform-service-spring-boot-starter`.
    - Write the index definition (aliases, settings and mappings) and hand it to the hosting
      provider, who creates the index before the service is deployed; add it to
-     `infra/elasticsearch/indexes` for the local stack. List the alias under
-     `dataplatform.service.indexes`. See [Elasticsearch indexes](#elasticsearch-indexes).
-   - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`. The index must be
-     one of `dataplatform.service.indexes`; any other name stops the startup, so a typo can't
-     quietly return empty results. If an index disappears while the service runs, reads fail
+     `infra/elasticsearch/indexes` for the local stack. See
+     [Elasticsearch indexes](#elasticsearch-indexes).
+   - Create a `DocumentRepository<T>` per index via `DocumentRepositoryFactory`. The index is
+     checked when the repository is created: one that doesn't exist stops the startup, so a typo
+     can't quietly return empty results. If an index disappears while the service runs, reads fail
      with "Data is temporarily unavailable" (logged as an error) rather than return nothing.
      Once it is recreated (by the hosting provider), a resync from the source refills it.
    - Pass the entity's `QueryFields` to `DocumentRepositoryFactory.create`, so the startup
@@ -264,8 +264,9 @@ leaves existing indexes alone: after changing a definition, recreate the local i
 (`docker compose down -v`, or delete the index and run
 `docker compose run --rm elasticsearch-bootstrap`).
 
-On startup, a service checks the indexes of `dataplatform.service.indexes` (and every physical
-index their alias points to), and refuses to start, naming each problem, if:
+On startup, when `DocumentRepositoryFactory.create` makes a repository, the service checks its
+index (and every physical index the alias points to), and refuses to start, naming each
+problem, if:
 
 - an index doesn't exist;
 - the tie-breaker field (`id`) isn't a keyword, or `_dp.refreshedAt` isn't a date;
@@ -726,7 +727,7 @@ properties that need more than a line:
 | `dataplatform.loader.refresh.*` | [Background refresh](#background-refresh) |
 | `dataplatform.loader.auth.*` | [Authenticating to the source system](#authenticating-to-the-source-system) |
 | `dataplatform.loader.schema` | [Validating documents](#validating-documents-against-a-json-schema) |
-| `dataplatform.service.indexes`, `index-check-timeout` | [Elasticsearch indexes](#elasticsearch-indexes) |
+| `dataplatform.service.index-check-timeout` | [Elasticsearch indexes](#elasticsearch-indexes) |
 | `dataplatform.service.tie-breaker-field`, `snapshot-keep-alive`, `count-limit` | [Searching](#searching) |
 | `dataplatform.service.max-*`, `min-prefix-length`, `search-timeout` | [Query limits](#query-limits) |
 

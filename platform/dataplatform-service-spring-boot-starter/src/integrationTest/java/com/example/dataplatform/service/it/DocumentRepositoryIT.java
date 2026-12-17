@@ -34,7 +34,6 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(classes = ServiceTestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
         properties = {
                 "it.alias=" + DocumentRepositoryIT.ALIAS,
-                "dataplatform.service.indexes=" + DocumentRepositoryIT.ALIAS,
                 "dataplatform.service.count-limit=5" })
 class DocumentRepositoryIT {
 

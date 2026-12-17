@@ -17,14 +17,6 @@ spring:
       printer:
         enabled: true # schema download (SDL) at /graphql/schema
 
-dataplatform:
-  service:
-    # Indexes this service owns and reads from. They are created outside the application (by the
-    # hosting provider; locally by the Compose bootstrap from infra/elasticsearch/indexes) and
-    # checked on startup. The loader only writes to them, as JSON it does not interpret.
-    indexes:
-      - dp-example-product
-
 management:
   endpoints:
     web:

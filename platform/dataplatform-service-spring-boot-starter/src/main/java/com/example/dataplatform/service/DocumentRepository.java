@@ -33,8 +33,9 @@ import com.example.dataplatform.service.query.Sort;
  * Read-only access to the documents of one index (alias) in the storage layer.
  * <p>
  * Create instances through {@link DocumentRepositoryFactory}, for an index the service owns.
- * The service creates its indexes at startup, so a missing index means it was deleted: reads
- * then fail ({@code index_not_found_exception}), rather than look like an index without data.
+ * The factory checked the index when it created the repository, so a missing index means it
+ * was deleted since: reads then fail ({@code index_not_found_exception}), rather than look like
+ * an index without data.
  *
  * @param <T> document type, deserialized from the stored JSON
  */

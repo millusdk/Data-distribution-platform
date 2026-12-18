@@ -2,7 +2,7 @@ package com.example.dataplatform.loader;
 
 import java.util.Optional;
 
-import com.example.dataplatform.events.ChangeEvent;
+import com.example.dataplatform.contract.ChangeEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.core.JacksonException;

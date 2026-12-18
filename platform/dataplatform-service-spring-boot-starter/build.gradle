@@ -6,7 +6,7 @@ plugins {
 
 dependencies {
     // DocumentMetadata: the platform's hidden fields in stored documents
-    implementation project(':platform:dataplatform-events')
+    implementation project(':platform:dataplatform-contract')
     api libs.spring.boot.starter.graphql
     api libs.spring.boot.starter.webmvc
     api libs.spring.boot.starter.elasticsearch

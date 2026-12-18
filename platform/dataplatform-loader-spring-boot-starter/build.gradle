@@ -6,7 +6,7 @@ plugins {
 }
 
 dependencies {
-    api project(':platform:dataplatform-events')
+    api project(':platform:dataplatform-contract')
     api libs.spring.boot.starter.rabbitmq
     api libs.spring.boot.starter.elasticsearch
     api libs.spring.boot.starter.jackson

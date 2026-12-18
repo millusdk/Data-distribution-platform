@@ -11,7 +11,7 @@ public interface DocumentStore {
 
     /**
      * Creates or replaces a document with the state fetched from the internal system. The store
-     * may add the platform's own fields ({@link com.example.dataplatform.events.DocumentMetadata})
+     * may add the platform's own fields ({@link com.example.dataplatform.contract.DocumentMetadata})
      * to {@code document} before it writes it.
      */
     void upsert(String id, ObjectNode document);

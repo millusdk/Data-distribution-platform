@@ -6,7 +6,7 @@ import java.io.File;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.example.dataplatform.events.Topology;
+import com.example.dataplatform.contract.Topology;
 import com.example.dataplatform.loader.LoaderProperties;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;

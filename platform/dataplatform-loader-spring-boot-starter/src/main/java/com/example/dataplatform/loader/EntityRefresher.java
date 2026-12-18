@@ -3,7 +3,7 @@ package com.example.dataplatform.loader;
 import java.util.Collection;
 import java.util.Map;
 
-import com.example.dataplatform.events.ChangeEvent;
+import com.example.dataplatform.contract.ChangeEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;

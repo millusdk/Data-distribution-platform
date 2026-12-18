@@ -14,7 +14,7 @@ import co.elastic.clients.elasticsearch._types.ElasticsearchException;
 import co.elastic.clients.elasticsearch._types.mapping.Property;
 import co.elastic.clients.elasticsearch._types.mapping.PropertyBase;
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping;
-import com.example.dataplatform.events.DocumentMetadata;
+import com.example.dataplatform.contract.DocumentMetadata;
 import com.example.dataplatform.service.query.QueryFields;
 import com.example.dataplatform.service.query.QueryFields.Type;
 import org.slf4j.Logger;

@@ -10,7 +10,7 @@ import co.elastic.clients.elasticsearch._types.FieldValue;
 import co.elastic.clients.elasticsearch._types.SortOrder;
 import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
-import com.example.dataplatform.events.DocumentMetadata;
+import com.example.dataplatform.contract.DocumentMetadata;
 
 /**
  * Finds the documents of an index that were refreshed longest ago, by the hidden refresh time

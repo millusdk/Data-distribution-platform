@@ -37,14 +37,14 @@ Each logical internal system (`<sys>`) gets its own:
 | Loader application per entity type | e.g. `example-loader` (products) | system team |
 | GraphQL service application | e.g. `example-service` | system team |
 
-The naming lives in `Topology` (module `dataplatform-events`), so publishers and loaders always
+The naming lives in `Topology` (module `dataplatform-contract`), so publishers and loaders always
 agree on it.
 
 ## Modules
 
 | Module | Kind | Contents |
 |---|---|---|
-| `platform/dataplatform-events` | plain Java library | `ChangeEvent` and the `Topology` naming conventions. The contract for publishers. |
+| `platform/dataplatform-contract` | plain Java library | What publishers, loaders and services agree on: `ChangeEvent`, the `Topology` naming conventions (exchanges, queues, indexes) and `DocumentMetadata` (the platform's fields in stored documents) |
 | `platform/dataplatform-opentelemetry` | Spring library | OpenTelemetry for loaders and services (both starters depend on it): OTLP export of metrics and traces, off until an endpoint is configured (`ExportDefaults`), and Elasticsearch client calls as spans (`ElasticsearchTracingAutoConfiguration`) |
 | `platform/dataplatform-loader-spring-boot-starter` | Spring Boot starter | One entity type per loader: configuration-driven `HttpJsonEntityLoader` (stores JSON as is), `EntityLoader<T>` SPI for sources that need code, listener on its queue (whose existence it checks on startup), retries and dead-lettering |
 | `platform/dataplatform-service-spring-boot-starter` | Spring Boot starter | Startup check of its indexes (`IndexVerifier`), `DocumentRepository<T>` (get, multi-get, paged search straight from the client's `SearchArguments`), filter language (`QueryFields`, `SearchArgumentParser`, `ElasticsearchFilters`, shared filter inputs), shared GraphQL types (`PageInfo`), error mapping, query limits (depth, top-level fields, estimated cost, input length, search timeout) |

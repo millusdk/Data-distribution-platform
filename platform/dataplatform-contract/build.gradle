@@ -1,4 +1,5 @@
-// Plain Java contract shared by publishers (internal systems) and loaders.
+// Plain Java contract shared by publishers (internal systems), loaders and services: change
+// events, topology and index naming, and the platform's fields in stored documents.
 // Deliberately free of Spring and Jackson dependencies; its tests get JUnit and AssertJ from
 // dataplatform.java-conventions.
 plugins {

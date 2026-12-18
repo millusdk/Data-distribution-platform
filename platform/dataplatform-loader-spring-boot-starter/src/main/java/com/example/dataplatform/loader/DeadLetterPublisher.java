@@ -7,7 +7,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-import com.example.dataplatform.events.Topology;
+import com.example.dataplatform.contract.Topology;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

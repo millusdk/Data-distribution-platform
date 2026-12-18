@@ -1,4 +1,4 @@
-package com.example.dataplatform.events;
+package com.example.dataplatform.contract;
 
 import java.util.regex.Pattern;
 

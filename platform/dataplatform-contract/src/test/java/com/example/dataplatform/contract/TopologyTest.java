@@ -1,4 +1,4 @@
-package com.example.dataplatform.events;
+package com.example.dataplatform.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;

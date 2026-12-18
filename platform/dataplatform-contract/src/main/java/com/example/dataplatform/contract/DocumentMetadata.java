@@ -1,4 +1,4 @@
-package com.example.dataplatform.events;
+package com.example.dataplatform.contract;
 
 /**
  * Fields the platform keeps in every stored document, next to the source's data. They live

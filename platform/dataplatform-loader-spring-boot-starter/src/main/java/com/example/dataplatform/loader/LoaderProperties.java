@@ -3,7 +3,7 @@ package com.example.dataplatform.loader;
 import java.time.Duration;
 import java.util.List;
 
-import com.example.dataplatform.events.Topology;
+import com.example.dataplatform.contract.Topology;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -159,7 +159,7 @@ public record LoaderProperties(
      * in the source is removed, so deletes whose event was lost are caught up with, and a
      * document that holds an older state (see {@code sequential}) is corrected. The loader
      * finds them by the hidden refresh time it stores in every document
-     * ({@link com.example.dataplatform.events.DocumentMetadata}).
+     * ({@link com.example.dataplatform.contract.DocumentMetadata}).
      * <p>
      * Every {@code interval}, if no events wait in the queue, the loader puts refresh events
      * for up to {@code batch-size} documents not refreshed for {@code min-age} on its own

@@ -1,7 +1,7 @@
 package com.example.internalsystem;
 
-import com.example.dataplatform.events.ChangeEvent;
-import com.example.dataplatform.events.Topology;
+import com.example.dataplatform.contract.ChangeEvent;
+import com.example.dataplatform.contract.Topology;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tools.jackson.databind.json.JsonMapper;

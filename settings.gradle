@@ -16,7 +16,7 @@ dependencyResolutionManagement {
 }
 
 // Shared platform modules
-include 'platform:dataplatform-events'
+include 'platform:dataplatform-contract'
 include 'platform:dataplatform-opentelemetry'
 include 'platform:dataplatform-loader-spring-boot-starter'
 include 'platform:dataplatform-service-spring-boot-starter'

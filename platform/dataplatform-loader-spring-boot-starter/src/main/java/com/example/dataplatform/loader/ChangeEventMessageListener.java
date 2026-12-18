@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 
-import com.example.dataplatform.events.ChangeEvent;
+import com.example.dataplatform.contract.ChangeEvent;
 import com.rabbitmq.client.Channel;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;

@@ -22,7 +22,7 @@ import co.elastic.clients.elasticsearch.core.SearchResponse;
 import co.elastic.clients.elasticsearch.core.search.Hit;
 import co.elastic.clients.elasticsearch.core.search.TotalHits;
 import co.elastic.clients.elasticsearch.core.search.TotalHitsRelation;
-import com.example.dataplatform.events.DocumentMetadata;
+import com.example.dataplatform.contract.DocumentMetadata;
 import com.example.dataplatform.service.query.ElasticsearchFilters;
 import com.example.dataplatform.service.query.Filter;
 import com.example.dataplatform.service.query.QueryFields;

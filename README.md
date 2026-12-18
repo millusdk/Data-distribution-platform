@@ -8,7 +8,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, the consistency
 
 ```
 platform/
-  dataplatform-events                        ChangeEvent contract + topology naming
+  dataplatform-contract                      ChangeEvent, topology and index naming, document metadata
   dataplatform-opentelemetry                 metrics and traces (OTLP), used by both starters
   dataplatform-loader-spring-boot-starter    shared loader functionality
   dataplatform-service-spring-boot-starter   shared GraphQL service functionality

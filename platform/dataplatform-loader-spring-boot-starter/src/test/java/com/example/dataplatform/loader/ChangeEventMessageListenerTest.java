@@ -19,7 +19,7 @@ import io.micrometer.observation.ObservationRegistry;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.example.dataplatform.events.ChangeEvent;
+import com.example.dataplatform.contract.ChangeEvent;
 import com.rabbitmq.client.Channel;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;

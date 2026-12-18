@@ -35,7 +35,7 @@ class ChangeEventObservationTest {
     private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
     private final ChangeEventMessageListener listener = new ChangeEventMessageListener(JsonMapper.shared(), processor,
             TestProperties.loader("system", "crm", "entity-type", "customer", "retry.max-retries", "1"), deadLetters,
-            observations);
+            observations, ProcessedEventLog.NONE);
 
     ChangeEventObservationTest() {
         observations.observationConfig().observationHandler(new DefaultMeterObservationHandler(meters));

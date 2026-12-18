@@ -1,0 +1,31 @@
+{
+  "index_patterns": ["dp.*.loader-events"],
+  "data_stream": {},
+  "priority": 200,
+  "_meta": {
+    "description": "Events each system's loaders processed lately, written by the loader starter (dataplatform.loader.event-log)"
+  },
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "index.lifecycle.name": "dp-loader-events"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "system": { "type": "keyword" },
+        "entityType": { "type": "keyword" },
+        "instance": { "type": "keyword" },
+        "messageId": { "type": "keyword" },
+        "eventId": { "type": "keyword" },
+        "entityId": { "type": "keyword" },
+        "outcome": { "type": "keyword" },
+        "origin": { "type": "keyword" },
+        "attempt": { "type": "integer" },
+        "error": { "type": "text", "index": false }
+      }
+    }
+  }
+}

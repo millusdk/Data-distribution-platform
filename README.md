@@ -18,7 +18,8 @@ examples/
   example-service           :8080   GraphQL API over the products
 infra/
   rabbitmq/                  RabbitMQ topology (definitions), imported by the local broker
-  elasticsearch/             index definitions, created locally by elasticsearch-bootstrap
+  elasticsearch/             index definitions, index templates and lifecycle policies,
+                             applied locally by elasticsearch-bootstrap
 build-logic/                 Gradle convention plugins (Groovy DSL)
 docker-compose.yml           RabbitMQ + Elasticsearch (+ example apps with profile "examples")
 docker-compose.observability.yml   Grafana, Tempo and Prometheus for the local stack
@@ -204,10 +205,12 @@ For each internal system `<sys>` and entity type `<type>`, `topology.json` holds
 | Kind | Name | Details |
 |---|---|---|
 | Exchange | `dp.<sys>.changes` | topic |
+| Exchange | `dp.<sys>.refresh` | direct |
 | Exchange | `dp.<sys>.dlx` | direct |
 | Queue | `dp.<sys>.<type>` | quorum, with the retry settings below |
 | Queue | `dp.<sys>.<type>.dlq` | quorum |
 | Binding | `dp.<sys>.changes` → `dp.<sys>.<type>` | routing key `<type>` |
+| Binding | `dp.<sys>.refresh` → `dp.<sys>.<type>` | routing key `<type>` |
 | Binding | `dp.<sys>.dlx` → `dp.<sys>.<type>.dlq` | routing key `dp.<sys>.<type>.dlq` |
 
 The queue's settings should match the loader's `dataplatform.loader.retry.*` settings. The local
@@ -239,12 +242,21 @@ binding are only needed for RabbitMQ's own dead-lettering (the delivery limit). 
 starter turns on correlated publisher confirms and publisher returns for the loader's
 connection; don't set `spring.rabbitmq.publisher-confirm-type` to `simple`.
 
+Refresh events (from the [background refresh](#background-refresh), or queued on demand) go
+through `dp.<sys>.refresh`, not `dp.<sys>.changes`. Only the loaders' queues are bound to it, so
+other consumers of a system's changes never see refreshes. Being an exchange of its own, it
+also lets RabbitMQ permissions decide who may queue refreshes for a system: write permission on
+`dp\.<sys>\.refresh` and nothing else. The default exchange, which reaches every queue, can't be
+limited that way.
+
 The example loader has a test (`RabbitTopologyDefinitionsTest`) that compares `topology.json`
 with its configuration at build time; a loader of your own can copy it.
 
-**Loaders don't create the topology.** At startup, a loader checks that its queue and
-dead-letter queue exist, and stops with an error naming the missing queue if not. It doesn't
-check how they are configured: those settings may be policies, which a loader can't see.
+**Loaders don't create the topology.** At startup, a loader checks that its queue, its
+dead-letter queue and its system's refresh exchange exist, and stops with an error naming what
+is missing if not. It doesn't check how they are configured or bound: those settings may be
+policies, and bindings can't be read over AMQP. A refresh event that reaches no queue (the
+refresh exchange isn't bound to the loader's queue) is logged as a warning.
 Internal systems don't declare anything either: they publish to `dp.<sys>.changes`. Every local
 setup runs RabbitMQ from Compose, which imports the bootstrap; a test against a bare broker
 imports its own definitions first, as the loader starter's `LoaderIT` does.
@@ -271,9 +283,16 @@ the keyword value of a longer string, so such a document quietly never matches `
 `prefix` on that field and sorts as if the field were missing. Keywords can be up to 32 KB, and
 search input is limited to `max-input-length` (256) characters anyway.
 
-Locally, the `elasticsearch-bootstrap` container creates every index of
-`infra/elasticsearch/indexes` that doesn't exist yet, before the services and loaders start. It
-leaves existing indexes alone: after changing a definition, recreate the local index
+The [event log](#event-log) is a data stream per system rather than an index, so it is set up
+with an index template and a lifecycle policy instead of an index definition:
+`infra/elasticsearch/index-templates/dp-loader-events.json` (mapping, pattern
+`dp.*.loader-events`) and `infra/elasticsearch/lifecycle-policies/dp-loader-events.json` (keeps
+entries about an hour). Both are handed to the hosting provider like the index definitions.
+
+Locally, the `elasticsearch-bootstrap` container applies every lifecycle policy and index
+template, and creates every index of `infra/elasticsearch/indexes` that doesn't exist yet, before
+the services and loaders start. Policies and templates are applied again on every start; existing
+indexes are left alone: after changing a definition, recreate the local index
 (`docker compose down -v`, or delete the index and run
 `docker compose run --rm elasticsearch-bootstrap`).
 
@@ -421,7 +440,45 @@ dataplatform:
 ```
 
 To refresh entities on demand, for example from an admin endpoint of your own, inject the
-loader's `EntityRefresher` and call `refresher.refresh(List.of(id), "manual")`.
+loader's `EntityRefresher` and call `refresher.refresh(List.of(id), "manual")`. Refresh events go
+through the system's refresh exchange `dp.<sys>.refresh` (see [RabbitMQ topology](#rabbitmq-topology))
+and carry their origin in the metadata (`origin`), which the [event log](#event-log) records.
+
+### Event log
+
+A loader can record every message it handled in its system's Elasticsearch data stream,
+`dp.<sys>.loader-events`. All of a system's loaders and their replicas write to the same
+stream, so a tool (such as the planned admin UI, see the roadmap) can show what they processed
+lately without asking each instance. It is off by default:
+
+```yaml
+dataplatform:
+  loader:
+    event-log:
+      enabled: true
+      flush-interval: 1s     # default: how often entries are written, in one bulk request
+      buffer-size: 10000     # default: most entries waiting to be written
+```
+
+Each entry holds `@timestamp`, `system`, `entityType`, `instance` (the host name), `messageId`,
+`eventId`, `entityId`, `outcome` (as in the `dataplatform.loader.event` metric), `origin` (for
+refreshes, e.g. `background-refresh` or `manual`; missing for the internal system's own
+events), `attempt` and, for a failed attempt, `error`. A retried event has one entry per
+attempt. Message bodies and fetched documents are not recorded.
+
+- **Recording never slows down or fails processing.** Entries go into a buffer, and a thread of
+  their own writes them every `flush-interval`. When Elasticsearch is down or slow and the
+  buffer is full, new entries are dropped; entries that couldn't be written are lost too. Both
+  are reported as one warning a minute at most. It is a view of recent activity, not an audit
+  log.
+- **The data stream must be set up first** (see [Elasticsearch indexes](#elasticsearch-indexes)):
+  writes require a data stream, so without the index template they fail rather than create an
+  index with a guessed mapping. The lifecycle policy keeps entries about an hour; tools show the
+  last few minutes.
+- **Access per system.** One data stream per system lets Elasticsearch permissions give each
+  domain's tools access to their own system's entries only. The loader needs to write to
+  `dp.<sys>.loader-events` (`create_doc`, plus `auto_configure` if the hosting provider doesn't
+  create the data stream itself).
 
 ### Authenticating to the source system
 
@@ -763,6 +820,7 @@ properties that need more than a line:
 | `dataplatform.loader.retry.*` | [RabbitMQ topology](#rabbitmq-topology) |
 | `dataplatform.loader.sequential` | [Processing events one at a time](#processing-events-one-at-a-time) |
 | `dataplatform.loader.refresh.*` | [Background refresh](#background-refresh) |
+| `dataplatform.loader.event-log.*` | [Event log](#event-log) |
 | `dataplatform.loader.auth.*` | [Authenticating to the source system](#authenticating-to-the-source-system) |
 | `dataplatform.loader.schema` | [Validating documents](#validating-documents-against-a-json-schema) |
 | `dataplatform.service.index-check-timeout` | [Elasticsearch indexes](#elasticsearch-indexes) |

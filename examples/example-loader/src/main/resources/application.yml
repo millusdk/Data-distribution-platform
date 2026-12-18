@@ -35,6 +35,11 @@ dataplatform:
     retry:
       max-retries: 5
       base-delay: 1m
+    # Records every handled event in the data stream dp.example.loader-events, kept about an
+    # hour (template and lifecycle policy from infra/elasticsearch), for tools that show what
+    # the system's loaders processed lately.
+    event-log:
+      enabled: true
     # The example system needs no credentials. A real source takes one of these; see the README,
     # "Authenticating to the source system".
     # auth:

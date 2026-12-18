@@ -1,6 +1,7 @@
 {
   "exchanges": [
     { "name": "dp.it-loader.changes", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
+    { "name": "dp.it-loader.refresh", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {} },
     { "name": "dp.it-loader.dlx", "vhost": "/", "type": "direct", "durable": true, "auto_delete": false, "internal": false, "arguments": {} }
   ],
   "queues": [
@@ -23,6 +24,7 @@
   ],
   "bindings": [
     { "source": "dp.it-loader.changes", "vhost": "/", "destination": "dp.it-loader.item", "destination_type": "queue", "routing_key": "item", "arguments": {} },
+    { "source": "dp.it-loader.refresh", "vhost": "/", "destination": "dp.it-loader.item", "destination_type": "queue", "routing_key": "item", "arguments": {} },
     { "source": "dp.it-loader.dlx", "vhost": "/", "destination": "dp.it-loader.item.dlq", "destination_type": "queue", "routing_key": "dp.it-loader.item.dlq", "arguments": {} }
   ]
 }

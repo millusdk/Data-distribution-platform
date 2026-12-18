@@ -1,6 +1,7 @@
 package com.example.dataplatform.loader;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 
@@ -51,6 +52,9 @@ import org.springframework.amqp.rabbit.listener.api.ChannelAwareMessageListener;
  * trace, under which the fetch from the source and the Elasticsearch writes appear. The trace
  * context of the publisher is deliberately not continued: each event starts a new trace in the
  * loader.
+ * <p>
+ * Once handled, every message is recorded in the {@link ProcessedEventLog}, with the same
+ * outcome.
  */
 public class ChangeEventMessageListener implements ChannelAwareMessageListener {
 
@@ -84,15 +88,21 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
     private final LoaderProperties properties;
     private final DeadLetterPublisher deadLetters;
     private final ObservationRegistry observations;
+    private final ProcessedEventLog eventLog;
 
-    /** @param observations where each message's observation ({@link #OBSERVATION}) is reported */
+    /**
+     * @param observations where each message's observation ({@link #OBSERVATION}) is reported
+     * @param eventLog     where each handled message is recorded
+     */
     public ChangeEventMessageListener(JsonMapper jsonMapper, ChangeEventProcessor processor,
-            LoaderProperties properties, DeadLetterPublisher deadLetters, ObservationRegistry observations) {
+            LoaderProperties properties, DeadLetterPublisher deadLetters, ObservationRegistry observations,
+            ProcessedEventLog eventLog) {
         this.jsonMapper = jsonMapper;
         this.processor = processor;
         this.properties = properties;
         this.deadLetters = deadLetters;
         this.observations = observations;
+        this.eventLog = eventLog;
     }
 
     @Override
@@ -107,26 +117,62 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
         }
         observation.start();
         putContext(MDC_MESSAGE_ID, messageId);
+        Handling handling = new Handling(previousFailures(message) + 1);
+        String outcome = OUTCOME_FAILED;
         try (Observation.Scope scope = observation.openScope()) {
-            observation.lowCardinalityKeyValue(LoaderTags.OUTCOME, handle(message, channel, observation));
+            outcome = handle(message, channel, observation, handling);
+            observation.lowCardinalityKeyValue(LoaderTags.OUTCOME, outcome);
         }
         catch (IOException | RuntimeException ex) {
             observation.error(ex);
+            handling.error = ex;
             throw ex;
         }
         finally {
             MDC_KEYS.forEach(MDC::remove);
             observation.stop();
+            record(messageId, handling, outcome);
+        }
+    }
+
+    /** What is known about a message while it is handled, for the {@link ProcessedEventLog}. */
+    private static final class Handling {
+
+        final long attempt;
+        ChangeEvent event;
+        Exception error;
+
+        Handling(long attempt) {
+            this.attempt = attempt;
+        }
+    }
+
+    private void record(String messageId, Handling handling, String outcome) {
+        ChangeEvent event = handling.event;
+        try {
+            eventLog.record(new ProcessedEvent(Instant.now(), messageId,
+                    event != null ? event.eventId() : null,
+                    event != null ? event.entityId() : null,
+                    outcome,
+                    event != null ? event.metadata().get(EntityRefresher.ORIGIN_KEY) : null,
+                    handling.attempt,
+                    handling.error != null ? DeadLetterPublisher.describe(handling.error) : null));
+        }
+        catch (RuntimeException ex) {
+            // Recording must never affect processing
+            log.debug("Could not record message {}", messageId, ex);
         }
     }
 
     /** @return the outcome, for the observation */
-    private String handle(Message message, Channel channel, Observation observation) throws IOException {
+    private String handle(Message message, Channel channel, Observation observation, Handling handling)
+            throws IOException {
         long deliveryTag = message.getMessageProperties().getDeliveryTag();
-        long attempt = previousFailures(message) + 1;
+        long attempt = handling.attempt;
         ChangeEventProcessor.Outcome outcome;
         try {
             ChangeEvent event = parse(message);
+            handling.event = event;
             putContext(MDC_EVENT_ID, event.eventId());
             putContext(MDC_ENTITY_TYPE, event.entityType());
             putContext(MDC_ENTITY_ID, event.entityId());
@@ -136,6 +182,7 @@ public class ChangeEventMessageListener implements ChannelAwareMessageListener {
         }
         catch (RuntimeException ex) {
             observation.error(ex);
+            handling.error = ex;
             if (isUnprocessable(ex) || attempt > properties.retry().maxRetries()) {
                 return deadLetter(message, channel, ex, attempt);
             }

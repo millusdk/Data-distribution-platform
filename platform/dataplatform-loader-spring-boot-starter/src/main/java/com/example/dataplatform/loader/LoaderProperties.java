@@ -63,6 +63,7 @@ import org.springframework.validation.annotation.Validated;
  *                        store an older state. Turn it on for sources whose data must always
  *                        be correct; it overrides the listener's concurrency settings.
  * @param refresh         the background refresh of stored documents, see {@link Refresh}
+ * @param eventLog        recording of processed events in Elasticsearch, see {@link EventLog}
  */
 @ConfigurationProperties("dataplatform.loader")
 @Validated
@@ -76,7 +77,8 @@ public record LoaderProperties(
         @DefaultValue @Valid Auth auth,
         String schema,
         @DefaultValue("false") boolean sequential,
-        @DefaultValue @Valid Refresh refresh) {
+        @DefaultValue @Valid Refresh refresh,
+        @DefaultValue @Valid EventLog eventLog) {
 
     public LoaderProperties {
         if (system != null && !system.isBlank() && entityType != null && !entityType.isBlank()) {
@@ -97,6 +99,11 @@ public record LoaderProperties(
     /** The dead-letter queue of {@link #queueName()}: {@code dp.<system>.<entityType>.dlq}. */
     public String deadLetterQueueName() {
         return Topology.deadLetterQueue(queueName());
+    }
+
+    /** The exchange refresh events go through: {@code dp.<system>.refresh}. */
+    public String refreshExchangeName() {
+        return Topology.refreshExchange(system);
     }
 
     /** The index alias this loader writes to. */
@@ -178,6 +185,23 @@ public record LoaderProperties(
             @DefaultValue("1m") @NotNull @DurationMin(millis = 1) Duration interval,
             @DefaultValue("100") @Min(1) int batchSize,
             @DefaultValue("1d") @NotNull @DurationMin(seconds = 0) Duration minAge) {
+    }
+
+    /**
+     * Recording of every message the loader handled (ids, outcome, attempt, error) in the
+     * system's Elasticsearch data stream {@code dp.<system>.loader-events}, shared by all of the
+     * system's loaders and their replicas, for tools that show what they processed lately. See
+     * {@link ElasticsearchProcessedEventLog}: recording never slows down or fails processing,
+     * and entries Elasticsearch can't take in time are dropped.
+     *
+     * @param enabled       whether to record; the data stream's index template must exist
+     * @param flushInterval how often recorded entries are written, in one bulk request
+     * @param bufferSize    most entries waiting to be written; beyond it, new ones are dropped
+     */
+    public record EventLog(
+            @DefaultValue("false") boolean enabled,
+            @DefaultValue("1s") @NotNull @DurationMin(millis = 1) Duration flushInterval,
+            @DefaultValue("10000") @Min(1) int bufferSize) {
     }
 
     /**

@@ -1,15 +1,18 @@
 package com.example.dataplatform.loader.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import com.example.dataplatform.contract.Topology;
+import com.example.dataplatform.loader.EntityRefresher;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -23,15 +26,18 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * A loader against real RabbitMQ 4.3 and Elasticsearch: events published to the system's
- * exchange end up in the index, failures are retried by the broker's delayed retry, and what
- * cannot be processed reaches the dead-letter queue with its reason.
+ * exchange, and refreshes through its refresh exchange, end up in the index, failures are
+ * retried by the broker's delayed retry, what cannot be processed reaches the dead-letter queue
+ * with its reason, and every handled message is recorded in the system's event log.
  */
 @SpringBootTest(classes = LoaderTestApplication.class, properties = {
         "dataplatform.loader.system=it-loader",
         "dataplatform.loader.entity-type=item",
         "dataplatform.loader.retry.max-retries=2",
         "dataplatform.loader.retry.base-delay=1s",
-        "dataplatform.loader.refresh.enabled=false" })
+        "dataplatform.loader.refresh.enabled=false",
+        "dataplatform.loader.event-log.enabled=true",
+        "dataplatform.loader.event-log.flush-interval=200ms" })
 class LoaderIT {
 
     private static final String SYSTEM = "it-loader";
@@ -47,6 +53,9 @@ class LoaderIT {
     @Autowired
     private FakeSource source;
 
+    @Autowired
+    private EntityRefresher refresher;
+
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
         Infrastructure.register(registry);
@@ -61,6 +70,7 @@ class LoaderIT {
     @BeforeAll
     static void createIndex() {
         Infrastructure.createIndex(elasticsearch, INDEX, ElasticsearchDocumentStoreIT.MAPPING);
+        Infrastructure.applyLoaderEventsTemplate(elasticsearch);
     }
 
     @Test
@@ -77,6 +87,35 @@ class LoaderIT {
         publish("1");
 
         await().atMost(TIMEOUT).until(() -> document("1") == null);
+    }
+
+    @Test
+    void aRefreshGoesThroughTheRefreshExchangeAndIsRecordedWithItsOrigin() {
+        source.put("6", Map.of("name", "Stool"));
+
+        refresher.refresh(List.of("6"), "manual");
+
+        await().atMost(TIMEOUT).until(() -> document("6") != null);
+        await().atMost(TIMEOUT).untilAsserted(() -> assertThat(loaderEvents("6")).singleElement()
+                .satisfies(entry -> assertThat(entry)
+                        .containsEntry("system", SYSTEM)
+                        .containsEntry("entityType", "item")
+                        .containsEntry("outcome", "stored")
+                        .containsEntry("origin", "manual")
+                        .containsEntry("attempt", 1)
+                        .containsKeys("@timestamp", "eventId", "messageId", "instance")));
+    }
+
+    @Test
+    void aRetriedEventIsRecordedForEachAttempt() {
+        source.put("7", Map.of("name", "Rug"));
+        source.failNext("7", 1);
+
+        publish("7");
+
+        await().atMost(TIMEOUT).untilAsserted(() -> assertThat(loaderEvents("7"))
+                .extracting(entry -> entry.get("outcome"), entry -> entry.get("attempt"))
+                .containsExactlyInAnyOrder(tuple("retried", 1), tuple("stored", 2)));
     }
 
     @Test
@@ -162,6 +201,16 @@ class LoaderIT {
             return found[0] != null;
         });
         return found[0];
+    }
+
+    /** What the system's loaders recorded for the entity, from its event log data stream. */
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> loaderEvents(String entityId) throws IOException {
+        String dataStream = Topology.loaderEvents(SYSTEM);
+        elasticsearch.indices().refresh(r -> r.index(dataStream).ignoreUnavailable(true));
+        return elasticsearch.search(s -> s.index(dataStream).ignoreUnavailable(true)
+                        .query(q -> q.term(t -> t.field("entityId").value(entityId))), Map.class)
+                .hits().hits().stream().map(hit -> (Map<String, Object>) hit.source()).toList();
     }
 
     @SuppressWarnings("unchecked")

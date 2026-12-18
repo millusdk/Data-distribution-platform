@@ -13,6 +13,8 @@ class TopologyTest {
         assertThat(Topology.queue("example", "product")).isEqualTo("dp.example.product");
         assertThat(Topology.deadLetterQueue("example", "product")).isEqualTo("dp.example.product.dlq");
         assertThat(Topology.index("example", "product")).isEqualTo("dp-example-product");
+        assertThat(Topology.refreshExchange("example")).isEqualTo("dp.example.refresh");
+        assertThat(Topology.loaderEvents("example")).isEqualTo("dp.example.loader-events");
     }
 
     @Test

@@ -48,7 +48,11 @@ class RabbitTopologyDefinitionsTest {
         assertThat(find(topology, "exchanges", Topology.exchange(system)).path("type").asString()).isEqualTo("topic");
         assertThat(find(topology, "exchanges", Topology.deadLetterExchange(system)).path("type").asString())
                 .isEqualTo("direct");
+        assertThat(find(topology, "exchanges", properties.refreshExchangeName()).path("type").asString())
+                .isEqualTo("direct");
         assertThat(binding(topology, Topology.exchange(system), properties.queueName()))
+                .isEqualTo(Topology.routingKey(properties.entityType()));
+        assertThat(binding(topology, properties.refreshExchangeName(), properties.queueName()))
                 .isEqualTo(Topology.routingKey(properties.entityType()));
         assertThat(binding(topology, Topology.deadLetterExchange(system), dlq)).isEqualTo(dlq);
     }

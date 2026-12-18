@@ -1,0 +1,6 @@
+{
+  "queues": [
+    { "name": "dp.it-no-refresh.item", "vhost": "/", "durable": true, "auto_delete": false, "arguments": { "x-queue-type": "quorum" } },
+    { "name": "dp.it-no-refresh.item.dlq", "vhost": "/", "durable": true, "auto_delete": false, "arguments": { "x-queue-type": "quorum" } }
+  ]
+}

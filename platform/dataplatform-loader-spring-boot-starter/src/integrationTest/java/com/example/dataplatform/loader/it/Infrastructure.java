@@ -2,6 +2,7 @@ package com.example.dataplatform.loader.it;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Reader;
 import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.net.URI;
@@ -9,6 +10,8 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
 
@@ -90,6 +93,23 @@ public final class Infrastructure {
         Rest5Client restClient = Rest5Client.builder(
                 new HttpHost("http", ELASTICSEARCH.getHost(), ELASTICSEARCH.getMappedPort(9200))).build();
         return new ElasticsearchClient(new Rest5ClientTransport(restClient, new Jackson3JsonpMapper()));
+    }
+
+    /**
+     * Applies the lifecycle policy and index template of the loader event logs from
+     * {@code infra/elasticsearch}, as the hosting provider's bootstrap does, so the tests use
+     * the real definitions.
+     */
+    public static void applyLoaderEventsTemplate(ElasticsearchClient client) {
+        Path infra = Path.of("../../infra/elasticsearch");
+        try (Reader policy = Files.newBufferedReader(infra.resolve("lifecycle-policies/dp-loader-events.json"));
+                Reader template = Files.newBufferedReader(infra.resolve("index-templates/dp-loader-events.json"))) {
+            client.ilm().putLifecycle(p -> p.name("dp-loader-events").withJson(policy));
+            client.indices().putIndexTemplate(p -> p.name("dp-loader-events").withJson(template));
+        }
+        catch (IOException ex) {
+            throw new UncheckedIOException(ex);
+        }
     }
 
     /**

@@ -2,9 +2,12 @@ package com.example.dataplatform.loader.autoconfigure;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.time.Clock;
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient;
+import com.example.dataplatform.contract.Topology;
 import com.example.dataplatform.loader.BackgroundRefresh;
 import com.example.dataplatform.loader.ChangeEventMessageListener;
 import com.example.dataplatform.loader.ChangeEventProcessor;
@@ -12,12 +15,14 @@ import com.example.dataplatform.loader.DeadLetterPublisher;
 import com.example.dataplatform.loader.DocumentStore;
 import com.example.dataplatform.loader.DocumentValidator;
 import com.example.dataplatform.loader.ElasticsearchDocumentStore;
+import com.example.dataplatform.loader.ElasticsearchProcessedEventLog;
 import com.example.dataplatform.loader.ElasticsearchRefreshCandidates;
 import com.example.dataplatform.loader.EntityLoader;
 import com.example.dataplatform.loader.EntityRefresher;
 import com.example.dataplatform.loader.HttpJsonEntityLoader;
 import com.example.dataplatform.loader.JsonSchemaDocumentValidator;
 import com.example.dataplatform.loader.LoaderProperties;
+import com.example.dataplatform.loader.ProcessedEventLog;
 import com.example.dataplatform.loader.QueueDepthGauges;
 import com.example.dataplatform.loader.RefreshCandidates;
 import io.micrometer.observation.ObservationRegistry;
@@ -118,9 +123,32 @@ public class DataPlatformLoaderAutoConfiguration {
     @Bean
     ChangeEventMessageListener dataPlatformChangeEventMessageListener(JsonMapper jsonMapper,
             ChangeEventProcessor processor, LoaderProperties properties, DeadLetterPublisher deadLetters,
-            ObjectProvider<ObservationRegistry> observations) {
+            ObjectProvider<ObservationRegistry> observations, ObjectProvider<ElasticsearchProcessedEventLog> eventLog) {
+        ProcessedEventLog recorder = eventLog.getIfAvailable();
         return new ChangeEventMessageListener(jsonMapper, processor, properties, deadLetters,
-                observations.getIfAvailable(() -> ObservationRegistry.NOOP));
+                observations.getIfAvailable(() -> ObservationRegistry.NOOP),
+                recorder != null ? recorder : ProcessedEventLog.NONE);
+    }
+
+    /**
+     * Records every handled message in the system's data stream {@code dp.<system>.loader-events};
+     * see {@link LoaderProperties.EventLog}. Each entry names this instance by its host name.
+     */
+    @Bean
+    @ConditionalOnProperty(prefix = "dataplatform.loader.event-log", name = "enabled", havingValue = "true")
+    ElasticsearchProcessedEventLog dataPlatformProcessedEventLog(ElasticsearchClient client,
+            LoaderProperties properties) {
+        log.info("Recording processed events in {}", Topology.loaderEvents(properties.system()));
+        return new ElasticsearchProcessedEventLog(client, properties, hostName());
+    }
+
+    private static String hostName() {
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        }
+        catch (UnknownHostException ex) {
+            return "unknown";
+        }
     }
 
     /**
@@ -151,11 +179,18 @@ public class DataPlatformLoaderAutoConfiguration {
         };
     }
 
-    /** Queues refreshes of entities; also the building block for refreshes triggered by hand. */
+    /**
+     * Queues refreshes of entities; also the building block for refreshes triggered by hand. Its
+     * own template publishes with {@code mandatory}, so a refresh event that reaches no queue
+     * (the refresh exchange isn't bound to it) is logged instead of dropped silently.
+     */
     @Bean
-    EntityRefresher dataPlatformEntityRefresher(RabbitTemplate rabbitTemplate, JsonMapper jsonMapper,
+    EntityRefresher dataPlatformEntityRefresher(ConnectionFactory connectionFactory, JsonMapper jsonMapper,
             LoaderProperties properties) {
-        return new EntityRefresher(rabbitTemplate, jsonMapper, properties);
+        RabbitTemplate template = new RabbitTemplate(connectionFactory);
+        template.setMandatory(true);
+        template.setReturnsCallback(EntityRefresher::logUnroutable);
+        return new EntityRefresher(template, jsonMapper, properties);
     }
 
     @Bean
@@ -186,9 +221,13 @@ public class DataPlatformLoaderAutoConfiguration {
         return new LoaderSetupCheck(properties, environment, connectionFactory, loader);
     }
 
-    /** Checks that the bootstrap created this loader's queues; stops the startup if not. */
+    /**
+     * Checks that the bootstrap created this loader's queues and its system's refresh exchange;
+     * stops the startup if not.
+     */
     @Bean
-    TopologyVerifier dataPlatformTopologyVerifier(AmqpAdmin admin, LoaderProperties properties) {
-        return new TopologyVerifier(admin, properties);
+    TopologyVerifier dataPlatformTopologyVerifier(AmqpAdmin admin, RabbitTemplate rabbitTemplate,
+            LoaderProperties properties) {
+        return new TopologyVerifier(admin, rabbitTemplate, properties);
     }
 }

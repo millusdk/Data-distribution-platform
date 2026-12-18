@@ -32,10 +32,16 @@ Each logical internal system (`<sys>`) gets its own:
 |---|---|---|
 | Topic exchange | `dp.<sys>.changes` (routing key = entity type) | broker bootstrap (`infra/rabbitmq/definitions`) |
 | Queue per entity type | `dp.<sys>.<entityType>` (quorum, delivery limit) | broker bootstrap; the loader checks it exists |
+| Refresh exchange | `dp.<sys>.refresh` (direct, routing key = entity type), bound only to the loaders' queues | broker bootstrap; the loader checks it exists and publishes its refresh events to it |
 | Dead-letter exchange and queue | `dp.<sys>.dlx` → `dp.<sys>.<entityType>.dlq` | broker bootstrap; the loader checks the queue exists and publishes its dead letters straight to it; the exchange is used by the queue's own dead-lettering |
 | Index alias per entity type | `dp-<sys>-<entityType>` → `dp-<sys>-<entityType>-000001` | hosting provider (locally the Compose bootstrap, from `infra/elasticsearch/indexes`); checked by the service |
+| Event log data stream | `dp.<sys>.loader-events` (one for all the system's loaders, entries kept about an hour) | hosting provider sets up the index template and lifecycle policy (locally the Compose bootstrap, from `infra/elasticsearch/index-templates` and `lifecycle-policies`); written by loaders with `event-log.enabled` |
 | Loader application per entity type | e.g. `example-loader` (products) | system team |
 | GraphQL service application | e.g. `example-service` | system team |
+
+Separate resources per system also mean access can be granted per system: RabbitMQ permissions
+and Elasticsearch privileges are set by name pattern, so a domain's tools can be limited to
+`dp.<sys>.*` (exchanges, queues, data stream) and `dp-<sys>-*` (indexes).
 
 The naming lives in `Topology` (module `dataplatform-contract`), so publishers and loaders always
 agree on it.
@@ -175,6 +181,25 @@ agree on it.
   index with an alias switch (needs coordinating live changes with the rebuild; still the way
   for mapping changes, see the roadmap) and mark-and-sweep after a resync (needs a reliable
   "resync finished" signal, which concurrency and delayed retries make hard).
+- **Refreshes have an exchange of their own.** Refresh events used to go to the loader's queue
+  through the default exchange. That kept them away from other consumers of `dp.<sys>.changes`,
+  but RabbitMQ checks permission to publish per exchange, not per target queue, so anyone allowed
+  to use the default exchange could put events on any system's queue. With `dp.<sys>.refresh`,
+  bound only to the system's loader queues, a tool can be allowed to queue refreshes for one
+  system and nothing else. The loader publishes refreshes with `mandatory`, because RabbitMQ
+  can't show whether the exchange is bound; an unbound one is logged instead of silently
+  dropping refreshes.
+- **What loaders processed lately is kept in Elasticsearch, not Redis.** Tools need to see
+  recent events across every replica of a system's loaders, for a few minutes. Redis would
+  expire entries exactly (sorted sets or lists), but it would be one more service to host,
+  secure and monitor, and to configure in every loader; Elasticsearch is already there. A data
+  stream per system (`dp.<sys>.loader-events`) takes the entries, with a lifecycle policy that
+  deletes them after about an hour: lifecycle runs aren't exact (every 10 minutes by default),
+  so tools filter on time, and the policy only bounds storage. One stream per system rather
+  than one shared stream, so access is granted per index pattern; per-document access would
+  need a paid Elasticsearch feature. Recording goes through a bounded buffer written in bulk by
+  a thread of its own and drops entries when Elasticsearch can't keep up, so it can never slow
+  down or fail processing.
 - **Longer outages.** An outage that lasts longer than all retries together still moves the
   events of that period to the DLQ, which then need to be replayed (see the roadmap).
 - **Initial load and resync.** These publish an event for every id. The example system has
@@ -276,9 +301,41 @@ agree on it.
    Add field-level authorization for external parties if needed.
 2. **Reliable publishing in internal systems.** Use a transactional outbox, or publisher confirms
    plus `mandatory`, so events are not lost when the broker is briefly unavailable.
-3. **Resync and reindex tooling.** Add a loader admin endpoint (on top of `EntityRefresher`) to
-   resync one id or a full entity type, and alias switching for mapping changes.
+3. **Resync and reindex tooling.** Resync a full entity type (single ids are covered by the admin
+   starter, item 6), and alias switching for mapping changes.
 4. **DLQ handling.** Add a shovel or endpoint to replay dead letters. The DLQ depth is reported
-   (`dataplatform.loader.dlq.messages`); alerts on it belong to the hosting environment.
+   (`dataplatform.loader.dlq.messages`); alerts on it belong to the hosting environment. Replaying
+   would fit in the admin UI of item 6.
 5. **Publishing the starters.** Add `maven-publish` to the internal artifact repository, so system
    teams can build loaders and services in their own repositories.
+6. **Admin starter for loaders** (`platform/dataplatform-admin-spring-boot-starter`). A small web
+   UI that a domain team adds to an admin application of its own (or to one of its loaders), set
+   up with the system and entity type pairs it covers:
+
+   ```yaml
+   dataplatform:
+     admin:
+       entities:
+         - system: crm
+           entity-type: customer
+   ```
+
+   - **Recent events:** lists what the configured loaders processed in the last minutes (default
+     5), across all their instances, from `dp.<sys>.loader-events` (written by loaders with
+     `event-log.enabled`): time, entity id, outcome, attempt, origin, error and instance.
+   - **Queue events by id:** puts refresh events for the given ids on the loader's queue
+     through `dp.<sys>.refresh` with `origin=admin-ui` (the same message as `EntityRefresher`
+     builds), so they are processed with the usual retries and dead-lettering.
+   - **Access:** the configured pairs are the only ones the UI and its endpoints accept, and the
+     application's credentials should allow no more: read on `dp.<sys>.loader-events` in
+     Elasticsearch, write on `dp\.<sys>\.refresh` in RabbitMQ. The starter is secure by default:
+     it refuses to start unless the application has set up authentication (for example Spring
+     Security with the organization's single sign-on), and never serves an open page.
+   - **Dependencies:** web MVC and a static page with two small JSON endpoints (no template
+     engine), the RabbitMQ and Elasticsearch clients, and `dataplatform-contract` for the
+     naming. It doesn't depend on the loader starter.
+   - **Already in place:** the refresh exchange, the event log data stream (template, lifecycle
+     policy, `Topology.loaderEvents`) and its recording in the loader starter.
+   - **When it is built:** its integration tests need RabbitMQ and Elasticsearch too. Add
+     `java-test-fixtures` to the loader starter then, and share `Infrastructure` and
+     `TestProperties` instead of copying them a third time.

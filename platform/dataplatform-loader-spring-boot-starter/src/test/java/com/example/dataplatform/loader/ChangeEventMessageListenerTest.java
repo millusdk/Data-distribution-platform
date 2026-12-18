@@ -1,6 +1,7 @@
 package com.example.dataplatform.loader;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -13,11 +14,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import java.time.Duration;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import io.micrometer.observation.ObservationRegistry;
-import java.util.HashMap;
-import java.util.Map;
 
 import com.example.dataplatform.contract.ChangeEvent;
 import com.rabbitmq.client.Channel;
@@ -38,8 +41,10 @@ class ChangeEventMessageListenerTest {
                     ? ChangeEventProcessor.Outcome.STORED : null);
     private final DeadLetterPublisher deadLetters = mock(DeadLetterPublisher.class);
     private final Channel channel = mock(Channel.class);
+    private final List<ProcessedEvent> recorded = new ArrayList<>();
     private final ChangeEventMessageListener listener = new ChangeEventMessageListener(jsonMapper, processor,
-            TestProperties.loader("system", "crm", "entity-type", "customer"), deadLetters, ObservationRegistry.NOOP);
+            TestProperties.loader("system", "crm", "entity-type", "customer"), deadLetters, ObservationRegistry.NOOP,
+            recorded::add);
 
     @Test
     void processedMessageIsAcknowledged() throws Exception {
@@ -177,6 +182,81 @@ class ChangeEventMessageListenerTest {
 
         assertThat(seen).containsOnly(Map.entry("messageId", "m-2"));
         assertThat(MDC.getCopyOfContextMap()).isNullOrEmpty();
+    }
+
+    @Test
+    void aProcessedEventIsRecordedWithItsOutcome() throws Exception {
+        Message message = message("{\"eventId\":\"e-1\",\"entityType\":\"item\",\"entityId\":\"7\","
+                + "\"metadata\":{\"origin\":\"manual\"}}", null);
+        message.getMessageProperties().setMessageId("m-1");
+
+        listener.onMessage(message, channel);
+
+        assertThat(recorded).singleElement().satisfies(event -> {
+            assertThat(event.messageId()).isEqualTo("m-1");
+            assertThat(event.eventId()).isEqualTo("e-1");
+            assertThat(event.entityId()).isEqualTo("7");
+            assertThat(event.outcome()).isEqualTo("stored");
+            assertThat(event.origin()).isEqualTo("manual");
+            assertThat(event.attempt()).isEqualTo(1);
+            assertThat(event.error()).isNull();
+            assertThat(event.processedAt()).isNotNull();
+        });
+    }
+
+    @Test
+    void aRetriedEventIsRecordedWithItsAttemptAndError() throws Exception {
+        doThrow(new IllegalStateException("source down\nmore detail")).when(processor).process(any());
+
+        listener.onMessage(event(2L), channel);
+
+        assertThat(recorded).singleElement().satisfies(event -> {
+            assertThat(event.outcome()).isEqualTo("retried");
+            assertThat(event.attempt()).isEqualTo(3);
+            assertThat(event.error()).isEqualTo("IllegalStateException: source down");
+            assertThat(event.origin()).isNull();
+        });
+    }
+
+    @Test
+    void aMalformedMessageIsRecordedWithoutEventIds() throws Exception {
+        Message message = message("not json", null);
+        message.getMessageProperties().setMessageId("m-3");
+
+        listener.onMessage(message, channel);
+
+        assertThat(recorded).singleElement().satisfies(event -> {
+            assertThat(event.messageId()).isEqualTo("m-3");
+            assertThat(event.eventId()).isNull();
+            assertThat(event.entityId()).isNull();
+            assertThat(event.outcome()).isEqualTo("dead_lettered");
+            assertThat(event.error()).startsWith("UnprocessableEventException: Malformed change event");
+        });
+    }
+
+    @Test
+    void aFailureOfTheListenerItselfIsRecordedToo() throws Exception {
+        doThrow(new IOException("channel closed")).when(channel).basicAck(anyLong(), anyBoolean());
+
+        assertThatThrownBy(() -> listener.onMessage(event(null), channel)).isInstanceOf(IOException.class);
+
+        assertThat(recorded).singleElement().satisfies(event -> {
+            assertThat(event.outcome()).isEqualTo("failed");
+            assertThat(event.error()).isEqualTo("IOException: channel closed");
+        });
+    }
+
+    @Test
+    void aFailingEventLogDoesNotAffectProcessing() throws Exception {
+        ChangeEventMessageListener withBrokenLog = new ChangeEventMessageListener(jsonMapper, processor,
+                TestProperties.loader("system", "crm", "entity-type", "customer"), deadLetters, ObservationRegistry.NOOP,
+                event -> {
+                    throw new IllegalStateException("log broken");
+                });
+
+        withBrokenLog.onMessage(event(null), channel);
+
+        verify(channel).basicAck(TAG, false);
     }
 
     @Test

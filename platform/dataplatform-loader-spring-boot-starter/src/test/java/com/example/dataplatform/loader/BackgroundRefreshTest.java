@@ -82,7 +82,7 @@ class BackgroundRefreshTest {
         refresh.run();
 
         assertThat(sent).hasSize(2);
-        verify(rabbit, times(2)).send(eq(""), eq("dp.crm.customer"), any(Message.class));
+        verify(rabbit, times(2)).send(eq("dp.crm.refresh"), eq("customer"), any(Message.class));
         JsonNode event = JsonMapper.shared().readTree(sent.get(0).getBody());
         assertThat(event.path("entityId").asString()).isEqualTo("7");
         assertThat(event.path("entityType").asString()).isEqualTo("customer");
